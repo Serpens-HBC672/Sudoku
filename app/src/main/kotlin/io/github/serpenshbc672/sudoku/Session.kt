@@ -30,7 +30,7 @@ data class Timeline(
     val future: List<Board> = emptyList(),
 ) {
     fun push(next: Board): Timeline =
-        if (next == now) this else Timeline(next, (past + now).takeLast(100))
+        if (next == now) this else Timeline(next, (past + now).takeLast(200))
 
     fun undo() = if (past.isEmpty()) this else Timeline(past.last(), past.dropLast(1), future + now)
 
