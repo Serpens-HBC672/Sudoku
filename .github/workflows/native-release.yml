@@ -155,14 +155,27 @@ jobs:
           cd dist
           out="Sudoku-v$VERSION-android"
           zipalign -c -P 16 4 "$out.apk"
-          apksigner verify --print-certs "$out.apk" > "$RUNNER_TEMP/apk-cert"
-          apk_hash=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-cert")
+          apksigner verify --print-certs --print-certs-pem "$out.apk" > "$RUNNER_TEMP/apk-cert"
           jarsigner -verify "$out.aab" > "$RUNNER_TEMP/aab-check"
           grep -F 'jar verified.' "$RUNNER_TEMP/aab-check"
-          if grep -qi 'unsigned entries' "$RUNNER_TEMP/aab-check"; then exit 1; fi
-          keytool -printcert -jarfile "$out.aab" > "$RUNNER_TEMP/aab-cert"
-          aab_hash=$(awk '/SHA256:/ {print $NF}' "$RUNNER_TEMP/aab-cert" | tr -d ':' | tr A-F a-f)
-          [[ "$apk_hash" == "$expected" && "$aab_hash" == "$expected" ]]
+          if grep -qi 'unsigned entries' "$RUNNER_TEMP/aab-check"; then
+            echo "::error::Bundle contains unsigned entries"
+            exit 1
+          fi
+          keytool -printcert -rfc -jarfile "$out.aab" > "$RUNNER_TEMP/aab-cert"
+          for kind in apk aab; do
+            cert="$RUNNER_TEMP/$kind-cert"
+            if [[ $(grep -c '^-----BEGIN CERTIFICATE-----' "$cert") != 1 ]]; then
+              echo "::error::Expected one signing certificate for $kind"
+              exit 1
+            fi
+            digest=$(openssl x509 -in "$cert" -outform DER | sha256sum | cut -d ' ' -f 1)
+            echo "$kind certificate SHA-256: $digest"
+            if [[ "$digest" != "$expected" ]]; then
+              echo "::error::Signing identity differs from v3.23.3-rc.3 for $kind"
+              exit 1
+            fi
+          done
           sha256sum *.apk *.aab > SHA256SUMS.txt
           echo "Verified v$VERSION ($CODE). APK and AAB certificate SHA-256: $expected" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload verified downloads
