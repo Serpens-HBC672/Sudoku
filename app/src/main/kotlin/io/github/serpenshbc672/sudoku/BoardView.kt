@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,18 +36,12 @@ fun BoardView(
     val showMasks = solution == null && (showCandidates || hint?.eliminations?.isNotEmpty() == true)
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
     val type = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-    Box(
-        Modifier.fillMaxWidth()
-            .background(palette.surface, RoundedCornerShape(18.dp))
-            .padding(9.dp)
-            .aspectRatio(1f)
-            .background(palette.surfaceContainerLowest)
-    ) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(palette.surfaceContainerLowest)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width / 9
             fun label(digit: Char, color: Color, x: Float, y: Float, small: Boolean) {
                 paint.typeface = if (small) Typeface.DEFAULT else type
-                paint.textSize = w * if (small) 0.262f else 0.63f
+                paint.textSize = w * if (small) 0.29f else 0.70f
                 paint.color = color.toArgb()
                 val baseline = y - (paint.ascent() + paint.descent()) / 2
                 drawContext.canvas.nativeCanvas.drawText(digit.toString(), x, baseline, paint)
@@ -75,6 +68,14 @@ fun BoardView(
                         else -> Color.Transparent
                     }
                 drawRect(bg, Offset(x, y), Size(w, w))
+                if (invalid) {
+                    drawLine(
+                        palette.error,
+                        Offset(x + .24f * w, y + .87f * w),
+                        Offset(x + .76f * w, y + .87f * w),
+                        2.dp.toPx(),
+                    )
+                }
                 if (d != '0') {
                     val ink =
                         when {
@@ -111,8 +112,7 @@ fun BoardView(
             for (i in 0..9) {
                 val major = i % 3 == 0
                 val stroke = if (major) 1.8.dp.toPx() else 0.7.dp.toPx()
-                val ink =
-                    if (major) palette.onSurface else palette.onSurfaceVariant.copy(alpha = .48f)
+                val ink = if (major) palette.onSurface else palette.outline
                 drawLine(ink, Offset(i * w, 0f), Offset(i * w, size.height), stroke)
                 drawLine(ink, Offset(0f, i * w), Offset(size.width, i * w), stroke)
             }
@@ -143,7 +143,8 @@ fun BoardView(
                                 .fillMaxHeight()
                                 .semantics {
                                     contentDescription = "${coordinate(i)} $value"
-                                    this.selected = i == selectedCell
+                                    if (solution == null && i in board.conflicts) error("重复数字")
+                                    this.selected = i == selected
                                     collectionItemInfo = CollectionItemInfo(row, 1, col, 1)
                                 }
                                 .clickable(enabled = solution == null) { onSelect(i) }

@@ -2,10 +2,12 @@ package io.github.serpenshbc672.sudoku
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.serpenshbc672.engine.*
@@ -31,8 +33,42 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val timeline
         get() = if (creating) draft else play
 
+    var lobby by mutableStateOf(true)
+        private set
+
+    val canResume
+        get() = play?.now?.givens?.any { it != '0' } == true
+
     val board
         get() = timeline?.now
+
+    var nextLevel by mutableStateOf(Level.Easy)
+        private set
+
+    fun selectLevel(value: Level) {
+        nextLevel = value
+    }
+
+    fun resumeGame() {
+        if (canResume && !busy) {
+            message = ""
+            lobby = false
+        }
+    }
+
+    var draftText by mutableStateOf("")
+        private set
+
+    fun editText(text: String) {
+        if (text.length <= 512) draftText = text
+    }
+
+    fun exportDraft() {
+        draftText = draft!!.now.grid.chunked(9).joinToString("\n")
+    }
+
+    private var draftSelection: Int? = null
+    private var playSelection: Int? = null
 
     var selected by mutableStateOf<Int?>(null)
         private set
@@ -64,8 +100,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var auto by mutableStateOf(false)
         private set
 
-    var seconds by mutableLongStateOf(0L)
-        private set
+    private var elapsed by mutableLongStateOf(0L)
+    private var runningSince by mutableStateOf<Long?>(null)
+    val seconds
+        get() = elapsed / 1000
+
+    val timing
+        get() = runningSince != null
+
+    private var accumulated = 0L
+
+    fun startTimer() {
+        if (
+            timing || lobby || screen != Screen.Play || solution != null || board?.complete != false
+        )
+            return
+        runningSince = SystemClock.elapsedRealtime()
+    }
+
+    fun pauseTimer() {
+        tick()
+        accumulated = elapsed
+        runningSince = null
+    }
 
     var candidates by mutableStateOf(false)
         private set
@@ -125,18 +182,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             play = Timeline(restored.first)
             draft = Timeline(restored.second)
             level = saved.level
-            seconds = saved.seconds
+            nextLevel = saved.level ?: Level.Easy
+            elapsed = saved.seconds * 1000
+            accumulated = elapsed
             candidates = saved.candidates
             theme = saved.theme
             listHints = saved.listHints
         } else {
-            val (game, editor) =
-                withContext(Dispatchers.Default) {
-                    engine.generate(Level.Easy, Random.nextLong()) to
-                        engine.load(emptyGrid, draft = true)
-                }
-            play = Timeline(game)
-            draft = Timeline(editor)
+            val empty = withContext(Dispatchers.Default) { engine.load(emptyGrid, draft = true) }
+            play = Timeline(empty)
+            draft = Timeline(empty)
             save()
         }
     }
@@ -155,12 +210,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 order,
                 listHints,
             )
-        store.edit().putString("session", Json.encodeToString(state)).apply()
+        store.edit { putString("session", Json.encodeToString(state)) }
     }
 
     fun tick() {
-        if (screen == Screen.Play && board?.complete == false && solution == null && !auto)
-            seconds++
+        runningSince?.let { elapsed = accumulated + (SystemClock.elapsedRealtime() - it) }
     }
 
     private fun dismissPreview() {
@@ -168,28 +222,40 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         choices = emptyList()
         solution = null
         message = ""
-        validated = false
     }
 
     fun navigate(to: Screen) {
         if (to == screen || board == null) return
         stopAuto()
         dismissPreview()
+        if (creating) draftSelection = selected
+        if (screen == Screen.Play) playSelection = selected
         screen = to
-        selected = null
+        selected = if (creating) draftSelection else playSelection
         tool = Tool.Entry
     }
 
     private fun update(value: Timeline) {
         dismissPreview()
-        if (creating) draft = value else play = value
-        if (value.now.complete && !creating) auto = false
+        if (creating) {
+            draft = value
+            validated = false
+        } else {
+            play = value
+            if (value.now.complete) {
+                auto = false
+                pauseTimer()
+            }
+        }
         save()
     }
 
     private fun begin(game: Board, difficulty: Level?) {
         screen = Screen.Play
-        seconds = 0
+        lobby = false
+        runningSince = null
+        elapsed = 0
+        accumulated = 0
         level = difficulty
         tool = Tool.Entry
         selected = null
@@ -197,14 +263,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         update(Timeline(game))
     }
 
-    fun generate(difficulty: Level) = launchRequest {
+    fun generate() = launchRequest {
+        val difficulty = nextLevel
         val game =
             withContext(Dispatchers.Default) { engine.generate(difficulty, Random.nextLong()) }
         begin(game, difficulty)
     }
 
     fun select(cell: Int) {
-        if (busy || auto || solution != null) return
+        if (busy || auto || solution != null || (!creating && lobby)) return
         if (pending != null) dismissPreview()
         selected = cell
     }
@@ -212,61 +279,77 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun input(digit: Int) {
         val history = timeline ?: return
         val cell = selected ?: return
-        if (auto || solution != null || history.now.givens[cell] != '0') return
+        if (busy || auto || solution != null || history.now.givens[cell] != '0') return
+        if ((digit == 0 || tool == Tool.Entry) && history.now.grid[cell].digitToInt() == digit)
+            return
         launchRequest {
             val next =
                 withContext(Dispatchers.Default) {
                     if (digit == 0 || tool == Tool.Entry) engine.enter(history.now, cell, digit)
                     else engine.candidate(history.now, cell, digit, remove = tool == Tool.Eraser)
                 }
-            update(history.push(next))
+            if (next != history.now) update(history.push(next))
         }
     }
 
     fun undo() {
-        timeline?.let { update(it.undo()) }
+        timeline?.takeIf { !busy && it.past.isNotEmpty() }?.let { update(it.undo()) }
     }
 
     fun redo() {
-        timeline?.let { update(it.redo()) }
+        timeline?.takeIf { !busy && it.future.isNotEmpty() }?.let { update(it.redo()) }
     }
 
     fun reset() = launchRequest {
         val givens = play!!.now.givens
-        begin(withContext(Dispatchers.Default) { engine.load(givens) }, level)
+        val initial = withContext(Dispatchers.Default) { engine.load(givens) }
+        selected = null
+        update(play!!.push(initial))
     }
 
     fun importDraft(text: String) = launchRequest {
         val next = withContext(Dispatchers.Default) { engine.load(text, draft = true) }
         selected = null
-        update(draft!!.push(next))
+        update(Timeline(next))
     }
 
     fun clearDraft() = importDraft(emptyGrid)
 
     fun validate() = launchRequest {
         val grid = draft!!.now.grid
+        if (grid == emptyGrid) {
+            message = if (draftText.isBlank()) "先在盘面填入已知数，再校验。" else "盘面还是空的，请先点「字符串→盘面」。"
+            return@launchRequest
+        }
         withContext(Dispatchers.Default) { engine.solveUnique(grid) }
-        message = "校验通过，题目有且只有一个解。"
+        message = ""
         validated = true
     }
 
     fun challenge() {
-        if (!validated) return
+        if (!creating || !validated) return
+        draftSelection = selected
         launchRequest {
             val grid = draft!!.now.grid
             begin(withContext(Dispatchers.Default) { engine.load(grid) }, null)
         }
     }
 
+    private var resumeAfterAnswer = false
+
     fun toggleSolution() {
         if (solution != null) {
             dismissPreview()
+            if (resumeAfterAnswer) startTimer()
             return
         }
         dismissPreview()
         val givens = play!!.now.givens
-        launchRequest { solution = withContext(Dispatchers.Default) { engine.solveUnique(givens) } }
+        launchRequest {
+            solution = withContext(Dispatchers.Default) { engine.solveUnique(givens) }
+            resumeAfterAnswer = timing
+            pauseTimer()
+        }
     }
 
     fun choose(item: Suggestion) {
@@ -341,6 +424,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun move(from: Int, to: Int) {
+        if (from !in order.indices || to !in order.indices || from == to) return
         order = order.toMutableList().apply { add(to, removeAt(from)) }
         save()
     }

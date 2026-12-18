@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -24,12 +25,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
+        val session = game // Initialize outside the read-only timer snapshot.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    delay(1000)
-                    game.tick()
-                }
+                snapshotFlow { session.timing }
+                    .collectLatest { running ->
+                        if (running)
+                            while (true) {
+                                game.tick()
+                                delay(1000)
+                            }
+                    }
             }
         }
         setContent {
@@ -53,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (game.auto) game.stopAuto()
+        if (!isChangingConfigurations) game.pauseTimer()
         game.save()
         super.onStop()
     }
@@ -61,39 +68,41 @@ class MainActivity : ComponentActivity() {
 val colors: ColorScheme
     @Composable get() = MaterialTheme.colorScheme
 
-private val day =
+internal val day =
     lightColorScheme(
         background = Color(0xFFE7ECEA),
         surface = Color(0xFFF7F9F7),
         onSurface = Color(0xFF22313A),
         onBackground = Color(0xFF22313A),
         surfaceContainerLowest = Color.White,
-        onSurfaceVariant = Color(0xFF53696E),
-        primary = Color(0xFF9F4F21),
+        onSurfaceVariant = Color(0xFF3E5156),
+        primary = Color(0xFF883C12),
         onPrimary = Color.White,
         primaryContainer = Color(0xFFF8DFC9),
         onPrimaryContainer = Color(0xFF75330F),
-        secondary = Color(0xFF286677),
+        secondary = Color(0xFF1B5362),
         secondaryContainer = Color(0xFFD2E7EA),
+        outline = Color(0xFF657578),
         outlineVariant = Color(0xFFC9D4D1),
-        error = Color(0xFFB23B3B),
+        error = Color(0xFF98252B),
         errorContainer = Color(0xFFF8DCDD),
     )
-private val night =
+internal val night =
     darkColorScheme(
         background = Color(0xFF131D21),
         surface = Color(0xFF1C2B30),
         onSurface = Color(0xFFE3ECEB),
         onBackground = Color(0xFFE3ECEB),
         surfaceContainerLowest = Color(0xFF203237),
-        onSurfaceVariant = Color(0xFFB3C5C8),
-        primary = Color(0xFFF8B17C),
+        onSurfaceVariant = Color(0xFFD0E0E3),
+        primary = Color(0xFFFFC699),
         onPrimary = Color(0xFF472406),
         primaryContainer = Color(0xFF664325),
         onPrimaryContainer = Color(0xFFFFDBBD),
-        secondary = Color(0xFF8AD3DF),
+        secondary = Color(0xFFAAE9F2),
         secondaryContainer = Color(0xFF285562),
+        outline = Color(0xFFA3B7BB),
         outlineVariant = Color(0xFF43575C),
-        error = Color(0xFFFFA7A6),
+        error = Color(0xFFFFC1C1),
         errorContainer = Color(0xFF673239),
     )
