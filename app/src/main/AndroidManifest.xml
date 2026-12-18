@@ -3,6 +3,7 @@
         android:label="@string/app_name"
         android:icon="@drawable/ic_sudoku"
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.Sudoku"
         android:supportsRtl="true">
