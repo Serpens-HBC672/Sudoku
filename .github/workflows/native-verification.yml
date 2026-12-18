@@ -1,0 +1,115 @@
+# Temporary main-only proof for native commit 7d7a5cfffdd6962987336463798d19182a2e723b.
+# No project checkout, no release creation, no tag writes.
+name: Native signature verification before cutover
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.event.before == '1338524a448dc6d6a3b6d662061b262bb806572e'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: 4.0.0-dev.3
+      CODE: '10003'
+    steps:
+      - name: Download unsigned binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50313289317
+          name: unsigned-internal
+          path: unsigned
+      - name: Download preview binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50313289317
+          name: Sudoku-Android-Preview
+          path: preview
+      - name: Require exact files independently checked before the cutover
+        run: |
+          sha256sum -c - <<'END'
+          d7488ce80e07a1323437a508bbc5e22824b051c88a1cc9d81acd602d699e1d3b  unsigned/app.aab
+          82328ccea9739814c7cc398cbf5c810e12cd18c699735089d7bd3d52a012a5a9  unsigned/app.apk
+          fe52fe6327ca66f36d4c0b1eaea2c6133a7187311dcd821260a36713b08553d4  preview/Sudoku-v4.0.0-dev.3-android-test.aab
+          4b30931087f75403effe87ed8e60907f415744f4dfffd6dbd463d5d8313fe482  preview/Sudoku-v4.0.0-dev.3-android-test.apk
+          END
+      - name: Verify package metadata before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | sort -V | tail -1)"
+          test -x "$tools/apksigner"
+          echo "$tools" >> "$GITHUB_PATH"
+          export PATH="$tools:$PATH"
+          (cd unsigned && sha256sum -c SHA256SUMS.txt)
+          (cd preview && sha256sum -c SHA256SUMS.txt)
+          aapt dump badging unsigned/app.apk > "$RUNNER_TEMP/package-info"
+          grep -F "package: name='io.github.serpenshbc672.sudoku' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/package-info"
+          zipalign -c -P 16 4 unsigned/app.apk
+          for abi in arm64-v8a x86_64; do
+            unzip -tq unsigned/app.apk "lib/$abi/libsudoku_jni.so"
+            unzip -tq unsigned/app.aab "base/lib/$abi/libsudoku_jni.so"
+          done
+          mkdir dist
+          cp "preview/Sudoku-v$VERSION-android-test.apk" "preview/Sudoku-v$VERSION-android-test.aab" dist/
+      - name: Sign APK and AAB with the original Android key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$KEYSTORE_B64" || -z "$STORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "::error::Android signing credentials unavailable. No release will be published."
+            exit 1
+          fi
+          store=$(mktemp "$RUNNER_TEMP/sudoku.XXXXXXXX")
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$store"
+          unset KEYSTORE_B64
+          out="dist/Sudoku-v$VERSION-android"
+          apksigner sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
+            --out "$out.apk" unsigned/app.apk
+          jarsigner -keystore "$store" -storepass:env STORE_PASS -keypass:env KEY_PASS \
+            -signedjar "$out.aab" unsigned/app.aab "$KEY_ALIAS"
+      - name: Check signatures against the archived v3.23.3-rc.3 certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          expected=df8ca672b00d3a77fc45f5920b44a405aeec689ce6c187b7ae29693991c2afc6
+          cd dist
+          out="Sudoku-v$VERSION-android"
+          zipalign -c -P 16 4 "$out.apk"
+          apksigner verify --print-certs "$out.apk" > "$RUNNER_TEMP/apk-cert"
+          apk_hash=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-cert")
+          jarsigner -verify "$out.aab" > "$RUNNER_TEMP/aab-check"
+          grep -F 'jar verified.' "$RUNNER_TEMP/aab-check"
+          if grep -qi 'unsigned entries' "$RUNNER_TEMP/aab-check"; then exit 1; fi
+          keytool -printcert -jarfile "$out.aab" > "$RUNNER_TEMP/aab-cert"
+          aab_hash=$(awk '/SHA256:/ {print $NF}' "$RUNNER_TEMP/aab-cert" | tr -d ':' | tr A-F a-f)
+          [[ "$apk_hash" == "$expected" && "$aab_hash" == "$expected" ]]
+          sha256sum *.apk *.aab > SHA256SUMS.txt
+          echo "Verified v$VERSION ($CODE). APK and AAB certificate SHA-256: $expected" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified downloads
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50313289317
+          name: Sudoku-Android-Signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
