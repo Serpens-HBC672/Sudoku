@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">数独</string>
+    <style name="Theme.Sudoku" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#E7ECEA</item>
+    </style>
+</resources>

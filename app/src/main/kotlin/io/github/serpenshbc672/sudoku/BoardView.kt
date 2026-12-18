@@ -1,0 +1,156 @@
+package io.github.serpenshbc672.sudoku
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import io.github.serpenshbc672.engine.Board
+import io.github.serpenshbc672.engine.Finding
+
+@Composable
+fun BoardView(
+    board: Board,
+    selectedCell: Int?,
+    hint: Finding?,
+    solution: String?,
+    showCandidates: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val palette = MaterialTheme.colorScheme
+    val grid = solution ?: board.grid
+    val selected = selectedCell?.takeIf { solution == null }
+    val showMasks = solution == null && (showCandidates || hint?.eliminations?.isNotEmpty() == true)
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
+    val type = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    Box(
+        Modifier.fillMaxWidth()
+            .background(palette.surface, RoundedCornerShape(18.dp))
+            .padding(9.dp)
+            .aspectRatio(1f)
+            .background(palette.surfaceContainerLowest)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width / 9
+            fun label(digit: Char, color: Color, x: Float, y: Float, small: Boolean) {
+                paint.typeface = if (small) Typeface.DEFAULT else type
+                paint.textSize = w * if (small) 0.262f else 0.63f
+                paint.color = color.toArgb()
+                val baseline = y - (paint.ascent() + paint.descent()) / 2
+                drawContext.canvas.nativeCanvas.drawText(digit.toString(), x, baseline, paint)
+            }
+            for (i in grid.indices) {
+                val x = i % 9 * w
+                val y = i / 9 * w
+                val d = grid[i]
+                val same = selected != null && d != '0' && d == grid[selected]
+                val peer =
+                    selected != null &&
+                        (i / 9 == selected / 9 ||
+                            i % 9 == selected % 9 ||
+                            (i / 27 == selected / 27 && i % 9 / 3 == selected % 9 / 3))
+                val invalid = solution == null && i in board.conflicts
+                val hintCell = hint?.fill?.cell == i || hint?.pattern?.contains(i) == true
+                val bg =
+                    when {
+                        invalid -> palette.errorContainer
+                        hintCell -> palette.secondaryContainer
+                        selected == i -> palette.primaryContainer
+                        same -> palette.primary.copy(alpha = 0.15f)
+                        peer -> palette.secondary.copy(alpha = 0.065f)
+                        else -> Color.Transparent
+                    }
+                drawRect(bg, Offset(x, y), Size(w, w))
+                if (d != '0') {
+                    val ink =
+                        when {
+                            invalid -> palette.error
+                            board.givens[i] != '0' -> palette.onSurface
+                            solution != null -> palette.secondary
+                            else -> palette.primary
+                        }
+                    label(d, ink, x + w / 2, y + w / 2, false)
+                } else if (showMasks) {
+                    for (k in 0..8) {
+                        if (board.masks[i] and (1 shl k) == 0) continue
+                        val cx = x + (k % 3 + 0.5f) * w / 3
+                        val cy = y + (k / 3 + 0.5f) * w / 3
+                        val removed =
+                            hint?.eliminations?.any { it.cell == i && it.digit == k + 1 } == true
+                        val ink =
+                            when {
+                                removed -> palette.error
+                                hintCell && k + 1 in hint!!.digits -> palette.secondary
+                                else -> palette.onSurfaceVariant
+                            }
+                        label('1' + k, ink, cx, cy, true)
+                        if (removed)
+                            drawLine(
+                                ink,
+                                Offset(cx - w * .13f, cy + w * .1f),
+                                Offset(cx + w * .13f, cy - w * .1f),
+                                1.2.dp.toPx(),
+                            )
+                    }
+                }
+            }
+            for (i in 0..9) {
+                val major = i % 3 == 0
+                val stroke = if (major) 1.8.dp.toPx() else 0.7.dp.toPx()
+                val ink =
+                    if (major) palette.onSurface else palette.onSurfaceVariant.copy(alpha = .48f)
+                drawLine(ink, Offset(i * w, 0f), Offset(i * w, size.height), stroke)
+                drawLine(ink, Offset(0f, i * w), Offset(size.width, i * w), stroke)
+            }
+            if (selected != null) {
+                val inset = 1.4.dp.toPx()
+                drawRect(
+                    palette.primary,
+                    Offset(selected % 9 * w + inset, selected / 9 * w + inset),
+                    Size(w - inset * 2, w - inset * 2),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
+        }
+        // Each cell is independently focusable by keyboard and TalkBack.
+        Column(Modifier.fillMaxSize().semantics { collectionInfo = CollectionInfo(9, 9) }) {
+            repeat(9) { row ->
+                Row(Modifier.weight(1f)) {
+                    repeat(9) { col ->
+                        val i = 9 * row + col
+                        val value =
+                            when {
+                                grid[i] == '0' -> "空格"
+                                board.givens[i] != '0' -> "已知数 ${grid[i]}"
+                                else -> "数字 ${grid[i]}"
+                            }
+                        Box(
+                            Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .semantics {
+                                    contentDescription = "${coordinate(i)} $value"
+                                    this.selected = i == selectedCell
+                                    collectionItemInfo = CollectionItemInfo(row, 1, col, 1)
+                                }
+                                .clickable(enabled = solution == null) { onSelect(i) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
