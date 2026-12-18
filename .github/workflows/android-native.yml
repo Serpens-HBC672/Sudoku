@@ -2,9 +2,18 @@ name: Android native
 
 on:
   push:
-    branches: ["Codex-Kotlin/**"]
+    branches: [main, "Codex-Kotlin/**"]
   pull_request:
-    branches: ["Codex-Kotlin/android-native"]
+    branches: [main, "Codex-Kotlin/android-native"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version_name:
+        type: string
+        required: true
+      version_code:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -12,24 +21,77 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Install pinned Android packages
-        uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Install Android packages
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018'
-      - name: Verify Rust engine and fixtures
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;27.2.12479018'
+      - name: Check Rust engine and fixtures
         working-directory: native
         run: |
           rustup show active-toolchain
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
-      - name: Test JNI and Compose, build debug APK
-        run: ./gradlew :engine:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Set build identity
+        env:
+          REQUESTED_NAME: ${{ inputs.version_name }}
+          REQUESTED_CODE: ${{ inputs.version_code }}
+        run: |
+          name="${REQUESTED_NAME:-4.0.0-dev.$GITHUB_RUN_NUMBER}"
+          code="${REQUESTED_CODE:-$((10000 + GITHUB_RUN_NUMBER))}"
+          [[ "$name" =~ ^[0-9][0-9A-Za-z.-]{0,79}$ && "$code" =~ ^[1-9][0-9]{0,9}$ ]]
+          echo "APP_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$code" >> "$GITHUB_ENV"
+      - name: Test JNI and Compose, lint and build Android packages
+        run: |
+          ./gradlew :engine:test :app:testDebugUnitTest :app:lintDebug \
+            :app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease
+      - name: Verify packages and prepare separate artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          base="Sudoku-v$APP_VERSION_NAME-android"
+          mkdir preview unsigned
+          cp app/build/outputs/apk/debug/app-debug.apk "preview/$base-test.apk"
+          cp app/build/outputs/bundle/debug/app-debug.aab "preview/$base-test.aab"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/app.apk
+          cp app/build/outputs/bundle/release/app-release.aab unsigned/app.aab
+          "$tools/apksigner" verify "preview/$base-test.apk"
+          for apk in preview/*.apk unsigned/app.apk; do
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/info"
+            id=io.github.serpenshbc672.sudoku
+            if [[ "$apk" == preview/* ]]; then id+=.nativepreview; fi
+            grep -F "package: name='$id' versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" "$RUNNER_TEMP/info"
+            for abi in arm64-v8a x86_64; do unzip -tq "$apk" "lib/$abi/libsudoku_jni.so"; done
+          done
+          for abi in arm64-v8a x86_64; do unzip -tq unsigned/app.aab "base/lib/$abi/libsudoku_jni.so"; done
+          (cd preview && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          (cd unsigned && sha256sum app.apk app.aab > SHA256SUMS.txt)
+          echo "Download **Sudoku-Android-Preview** below. Install its -test.apk alongside the original app." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Sudoku-Android-Preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request' && (inputs.version_name != '' || github.ref == 'refs/heads/Codex-Kotlin/android-native')
+        with:
+          name: unsigned-internal
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true

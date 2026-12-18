@@ -7,16 +7,17 @@ plugins {
 
 android {
     namespace = "io.github.serpenshbc672.sudoku"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = namespace
-        minSdk = 26
+        minSdk = 24
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = providers.environmentVariable("APP_VERSION_CODE").orElse("5").get().toInt()
+        require(versionCode!! in 5..2_100_000_000)
+        versionName = providers.environmentVariable("APP_VERSION_NAME").orElse("4.0.0-dev").get()
     }
     buildTypes { debug { applicationIdSuffix = ".nativepreview" } }
     buildFeatures { compose = true }
@@ -84,7 +85,7 @@ val rustBuilds =
             val suffix = if (hostOs.startsWith("Windows")) ".cmd" else ""
             environment(
                 "CARGO_TARGET_${triple}_LINKER",
-                bin.file("${target}26-clang$suffix").asFile,
+                bin.file("${target}24-clang$suffix").asFile,
             )
             environment(
                 "CARGO_TARGET_${triple}_RUSTFLAGS",
