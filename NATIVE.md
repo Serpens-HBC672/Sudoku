@@ -1,10 +1,10 @@
 # 数独 · Android 原生迁移
 
-第一阶段的协作基线是 `Codex-Kotlin/android-native`，源自 `main` 的 `1338524`。开发时从这条分支签出自己的主题分支，合并请求的目标也选这条迁移分支。原版仍可从基线提交查阅。
+日常开发从最新的 `main` 创建主题分支，合并请求的目标也选 `main`。原生迁移起点保留在 `Codex-Kotlin/android-native`。旧版定格在 [legacy/web-final](https://github.com/Serpens-HBC672/Sudoku/tree/legacy/web-final)（`1338524`），旧 APK 仍可从 [v3.23.3-rc.3](https://github.com/Serpens-HBC672/Sudoku/releases/tag/v3.23.3-rc.3) 下载。
 
 ## 运行与验证
 
-需要 JDK 21、Android SDK 35、Build Tools 35.0.0、Platform Tools、NDK 27.2.12479018、rustup 和本机 C 链接器。Android Studio 的 Gradle JDK 选 21，确保启动 IDE 的环境能找到 Cargo。通过 SDK Manager 安装对应组件，设置 `ANDROID_HOME` 或在未跟踪的 `local.properties` 配置 `sdk.dir`。
+需要 JDK 21、Android SDK 36、Build Tools 35.0.0、Platform Tools、NDK 27.2.12479018、rustup 和本机 C 链接器。Android Studio 的 Gradle JDK 选 21，确保启动 IDE 的环境能找到 Cargo。通过 SDK Manager 安装对应组件，设置 `ANDROID_HOME` 或在未跟踪的 `local.properties` 配置 `sdk.dir`。
 
 在项目根目录执行下列命令。rustup 会按 `rust-toolchain.toml` 安装 Rust 1.88.0 和两个 Android 目标，Gradle Wrapper 会校验 Gradle 分发包并调用 Cargo。首次构建需要联网，应用离线运行。
 
@@ -18,7 +18,30 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。支持 Android 8.0 起的 arm64-v8a、x86_64 设备。调试包名为 `io.github.serpenshbc672.sudoku.nativepreview`，可与原版共存。在有设备的环境中执行 `./gradlew :app:installDebug`，或在 Android Studio 中运行 app。这里没有正式发布或签名流程。
+调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。支持 Android 7.0 起的 arm64-v8a、x86_64 设备。调试包名为 `io.github.serpenshbc672.sudoku.nativepreview`，可与原版共存。在有设备的环境中执行 `./gradlew :app:installDebug`，或在 Android Studio 中运行 app。
+
+## 获取安装包
+
+- [Android native](https://github.com/Serpens-HBC672/Sudoku/actions/workflows/android-native.yml) 在 main、迁移分支的提交和指向它们的合并请求上运行。打开一次成功的运行，在 Artifacts 下载 `Sudoku-Android-Preview` 并解压，手机安装 `-android-test.apk`。GitHub 要求登录才能下载工作流产物，预览件保留 14 天。
+- 测试包可与旧版并排安装。不同运行可能使用不同的临时测试签名，无法覆盖安装时先导出测试盘面，再只卸载测试版。`unsigned-internal` 是短期签名输入，不能直接安装。
+- 正式签名包名仍为 `io.github.serpenshbc672.sudoku`。它会更新签名一致的旧版。**旧网页存档尚未迁移**，请先导出重要题面。原生版目前只支持五种基础技巧，回退旧版本可能需要卸载。建议先试用独立测试版。
+
+## 正式签名与发布
+
+在 [Android Release (Native)](https://github.com/Serpens-HBC672/Sudoku/actions/workflows/native-release.yml) 点击 Run workflow，选择 **main**。输入新版本标签，例如 `v4.0.0-alpha.1`。
+
+| 操作 | 结果 |
+| --- | --- |
+| 保持 `publish` 关闭 | 构建并签名，生成有效期 30 天的 `Sudoku-Android-Signed`，不创建标签或公开版本 |
+| 勾选 `publish` 和 `prerelease` | 创建新标签并公开预发布版。带后缀的版本始终为预发布版 |
+| 勾选 `publish`，取消 `prerelease`，使用无后缀新版本 | 发布稳定版本 |
+
+也可以在已经验证的最新 main 提交上直接推送新的 `v4.0.0-alpha.1` 这类版本标签，**推送版本标签会触发公开发布**。禁止给历史提交打发布标签，GitHub 会加载该提交中的历史工作流。归档用不以 v 开头的标签。发布流程不移动已有标签、不覆盖已有 Release。不要并行发布多个不同版本。
+
+- `versionName` 取去掉 v 的标签值。`versionCode` 为 1,000,000 加上 native-release.yml 的运行编号，高于归档版的 4。保留工作流路径和编号策略。更新版本应新建运行，避免重新发布历史运行或复用旧编号。
+- 构建阶段无签名密钥。独立签名作业只下载同次运行的产物，不检出仓库。沿用 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。密钥缺失或证书不匹配即失败，禁止以测试包替代正式包。不要将密钥写入 Gradle、日志或仓库。
+- 签名使用 apksigner 和 jarsigner。原版证书的 SHA-256 为 `df8ca672b00d3a77fc45f5920b44a405aeec689ce6c187b7ae29693991c2afc6`。正式包与测试包各有 APK 和 AAB，AAB 用于分发平台。解压后运行 `sha256sum -c SHA256SUMS.txt` 检查内容。公开发布后工作流还会从 Releases 回下载核验。
+- 本机构建 `./gradlew :app:assembleRelease :app:bundleRelease` 生成未签名产物。正式密钥留在 GitHub 内。
 
 ## 如何分工
 

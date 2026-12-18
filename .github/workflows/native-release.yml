@@ -1,0 +1,219 @@
+name: Android Release (Native)
+run-name: Native Android ${{ inputs.release_tag || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "New version tag (for example v4.0.0-alpha.1)"
+        type: string
+        required: true
+      prerelease:
+        description: "Mark as a pre-release (always true for a suffixed version)"
+        type: boolean
+        default: true
+      publish:
+        description: "Create a public GitHub Release. Off only builds signed Actions artifacts."
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      code: ${{ steps.meta.outputs.code }}
+      publish: ${{ steps.meta.outputs.publish }}
+      preview: ${{ steps.meta.outputs.preview }}
+    steps:
+      - name: Require the current main commit and an unused release
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          PREVIEW: ${{ inputs.prerelease || false }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          fi
+          [[ "$TAG" =~ ^v([4-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]
+          (( ${#TAG} <= 80 ))
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          if [[ "$PUBLISH" == true ]]; then
+            if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Release already exists. Use a new version."
+              exit 1
+            fi
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+              if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+                echo "::error::This tag already exists. Manual publication requires a new tag."
+                exit 1
+              fi
+            fi
+          fi
+          if [[ "$TAG" == *-* ]]; then PREVIEW=true; fi
+          {
+            echo "version=${TAG#v}"
+            echo "code=$((1000000 + GITHUB_RUN_NUMBER))"
+            echo "publish=$PUBLISH"
+            echo "preview=$PREVIEW"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/android-native.yml
+    with:
+      version_name: ${{ needs.prepare.outputs.version }}
+      version_code: ${{ needs.prepare.outputs.code }}
+
+  # This runner never checks out the repository or executes project/Gradle code.
+  sign:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CODE: ${{ needs.prepare.outputs.code }}
+    steps:
+      - name: Download unsigned binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-internal
+          path: unsigned
+      - name: Download preview binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Sudoku-Android-Preview
+          path: preview
+      - name: Verify package metadata before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | sort -V | tail -1)"
+          test -x "$tools/apksigner"
+          echo "$tools" >> "$GITHUB_PATH"
+          export PATH="$tools:$PATH"
+          (cd unsigned && sha256sum -c SHA256SUMS.txt)
+          (cd preview && sha256sum -c SHA256SUMS.txt)
+          aapt dump badging unsigned/app.apk > "$RUNNER_TEMP/package-info"
+          grep -F "package: name='io.github.serpenshbc672.sudoku' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/package-info"
+          zipalign -c -P 16 4 unsigned/app.apk
+          for abi in arm64-v8a x86_64; do
+            unzip -tq unsigned/app.apk "lib/$abi/libsudoku_jni.so"
+            unzip -tq unsigned/app.aab "base/lib/$abi/libsudoku_jni.so"
+          done
+          mkdir dist
+          cp "preview/Sudoku-v$VERSION-android-test.apk" "preview/Sudoku-v$VERSION-android-test.aab" dist/
+      - name: Sign APK and AAB with the original Android key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$KEYSTORE_B64" || -z "$STORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "::error::Android signing credentials unavailable. No release will be published."
+            exit 1
+          fi
+          store=$(mktemp "$RUNNER_TEMP/sudoku.XXXXXXXX")
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$store"
+          unset KEYSTORE_B64
+          out="dist/Sudoku-v$VERSION-android"
+          apksigner sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v4-signing-enabled false \
+            --out "$out.apk" unsigned/app.apk
+          jarsigner -keystore "$store" -storepass:env STORE_PASS -keypass:env KEY_PASS \
+            -signedjar "$out.aab" unsigned/app.aab "$KEY_ALIAS"
+      - name: Check signatures against the archived v3.23.3-rc.3 certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          expected=df8ca672b00d3a77fc45f5920b44a405aeec689ce6c187b7ae29693991c2afc6
+          cd dist
+          out="Sudoku-v$VERSION-android"
+          zipalign -c -P 16 4 "$out.apk"
+          apksigner verify --print-certs "$out.apk" > "$RUNNER_TEMP/apk-cert"
+          apk_hash=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-cert")
+          jarsigner -verify "$out.aab" > "$RUNNER_TEMP/aab-check"
+          grep -F 'jar verified.' "$RUNNER_TEMP/aab-check"
+          if grep -qi 'unsigned entries' "$RUNNER_TEMP/aab-check"; then exit 1; fi
+          keytool -printcert -jarfile "$out.aab" > "$RUNNER_TEMP/aab-cert"
+          aab_hash=$(awk '/SHA256:/ {print $NF}' "$RUNNER_TEMP/aab-cert" | tr -d ':' | tr A-F a-f)
+          [[ "$apk_hash" == "$expected" && "$aab_hash" == "$expected" ]]
+          sha256sum *.apk *.aab > SHA256SUMS.txt
+          echo "Verified v$VERSION ($CODE). APK and AAB certificate SHA-256: $expected" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified downloads
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Sudoku-Android-Signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  publish:
+    needs: [prepare, sign]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Sudoku-Android-Signed
+          path: dist
+      - name: Create a new Release and check the actual downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CODE: ${{ needs.prepare.outputs.code }}
+          PREVIEW: ${{ needs.prepare.outputs.preview }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          cat > "$RUNNER_TEMP/notes" <<EOF
+          Kotlin / Rust 原生版 · Android 7.0+ · arm64-v8a、x86_64 · versionCode $CODE
+
+          - Sudoku-$tag-android-test.apk 使用独立包名，可与旧版并排安装。不同构建的测试签名可能不同。
+          - Sudoku-$tag-android.apk 使用原正式签名，会更新同包名旧版。旧网页存档尚未迁移，请先导出题面。降级可能需要卸载。
+          - AAB 用于分发，手机直接安装请下载 APK。校验值见 SHA256SUMS.txt。
+          - 当前已迁移五种基础技巧，完整技巧链与 SE 评级尚未迁移。
+          EOF
+          args=("$tag" --target "$GITHUB_SHA" --title "Sudoku $tag" --notes-file "$RUNNER_TEMP/notes")
+          if [[ "$PREVIEW" == true ]]; then args+=(--prerelease --latest=false); fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then args+=(--verify-tag); fi
+          gh release create "${args[@]}" dist/*.apk dist/*.aab dist/SHA256SUMS.txt
+          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release download "$tag" -D downloaded
+          cmp dist/SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          (cd downloaded && sha256sum -c SHA256SUMS.txt)
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
