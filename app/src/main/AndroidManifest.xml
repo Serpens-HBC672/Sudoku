@@ -8,6 +8,7 @@
         android:theme="@style/Theme.Sudoku"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

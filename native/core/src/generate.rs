@@ -18,17 +18,34 @@ pub fn generate(level: Difficulty, seed: u64) -> Result<Grid, Error> {
         Difficulty::Medium => 51,
         Difficulty::Hard => 57,
     };
-    let mut rng = StdRng::seed_from_u64(seed);
+    best_of_fifteen(target, &mut StdRng::seed_from_u64(seed))
+}
+
+fn best_of_fifteen(target: usize, rng: &mut StdRng) -> Result<Grid, Error> {
+    let mut best = dig(target, rng)?;
+    let holes = |g: &Grid| g.values().iter().filter(|&&v| v == 0).count();
+    for _ in 1..15 {
+        if holes(&best) == target {
+            break;
+        }
+        let other = dig(target, rng)?;
+        if holes(&other) > holes(&best) {
+            best = other;
+        }
+    }
+    Ok(best)
+}
+fn dig(target: usize, rng: &mut StdRng) -> Result<Grid, Error> {
     let mut puzzle = Grid::EMPTY;
     let mut order = std::array::from_fn(|i| i as u8 + 1);
-    order.shuffle(&mut rng);
+    order.shuffle(rng);
     // Randomize tie-breaking and digit order for the complete grid.
     let mut positions: [usize; 81] = std::array::from_fn(|i| i);
-    positions.shuffle(&mut rng);
+    positions.shuffle(rng);
     let mut solver = Search::new(&puzzle, order, positions);
     solver.visit(1);
     puzzle = solver.first.ok_or(Error::SearchLimit)?;
-    positions.shuffle(&mut rng);
+    positions.shuffle(rng);
     let mut removed = 0;
     for cell in positions {
         let d = puzzle.0[cell];
@@ -131,4 +148,51 @@ impl Search {
             }
         }
     }
+}
+
+// Gordon Royle collection, same 1,000 sampled puzzles as legacy/web-final.
+const SEEDS: &str = include_str!("seeds17.txt");
+pub fn custom(clues: usize, seed: u64) -> Result<Grid, Error> {
+    if !(17..=45).contains(&clues) {
+        return Err(Error::InvalidMove);
+    }
+    let mut rng = StdRng::seed_from_u64(seed);
+    if clues >= 22 {
+        let puzzle = best_of_fifteen(81 - clues, &mut rng)?;
+        if puzzle.0.iter().filter(|&&v| v != 0).count() == clues {
+            return Ok(puzzle);
+        }
+    }
+    use rand::Rng;
+    let line = SEEDS
+        .lines()
+        .nth(rng.gen_range(0..1000))
+        .ok_or(Error::InvalidGrid)?;
+    let seed = Grid::parse(line)?;
+    fn axis(rng: &mut StdRng) -> [usize; 9] {
+        let mut groups = [0, 1, 2];
+        groups.shuffle(rng);
+        let mut result = std::array::from_fn(|i| groups[i / 3] * 3 + i % 3);
+        for group in result.chunks_mut(3) {
+            group.shuffle(rng);
+        }
+        result
+    }
+    let (rows, cols) = (axis(&mut rng), axis(&mut rng));
+    let mut labels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    labels[1..].shuffle(&mut rng);
+    let transpose = rng.gen::<bool>();
+    let mut grid = Grid(std::array::from_fn(|i| {
+        let (r, c) = (rows[i / 9], cols[i % 9]);
+        labels[seed.0[if transpose { 9 * c + r } else { 9 * r + c }] as usize]
+    }));
+    let crate::Check::Unique(answer) = crate::check(&grid)? else {
+        return Err(Error::InvalidGrid);
+    };
+    let mut empty: Vec<_> = (0..81).filter(|&i| grid.0[i] == 0).collect();
+    empty.shuffle(&mut rng);
+    for &i in empty.iter().take(clues - 17) {
+        grid.0[i] = answer.0[i];
+    }
+    Ok(grid)
 }

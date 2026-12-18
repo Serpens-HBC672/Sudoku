@@ -18,6 +18,7 @@ private data class Request(
     val grid: String? = null,
     val draft: Boolean? = null,
     val level: String? = null,
+    val clues: Int? = null,
     val seed: Long? = null,
     val cell: Int? = null,
     val digit: Int? = null,
@@ -32,6 +33,9 @@ private data class Reply(
     val board: Board? = null,
     val solution: String? = null,
     val keys: List<String>? = null,
+    val advanced: List<String>? = null,
+    val differences: List<Int> = emptyList(),
+    val assessment: Assessment? = null,
     val suggestions: List<Suggestion>? = null,
 )
 
@@ -40,11 +44,20 @@ object NativeEngine : SudokuEngine {
     private fun call(request: Request): Reply {
         val reply =
             Json.decodeFromString<Reply>(NativeBridge.exchange(Json.encodeToString(request)))
-        reply.error?.let { throw EngineError(it) }
+        reply.error?.let { throw EngineError(it, reply.differences) }
         return reply
     }
 
-    override fun catalog() = requireNotNull(call(Request("catalog")).keys)
+    override fun catalog(advanced: Boolean): List<String> {
+        val reply = call(Request("catalog"))
+        return requireNotNull(if (advanced) reply.advanced else reply.keys)
+    }
+
+    override fun custom(clues: Int, seed: Long) =
+        requireNotNull(call(Request("custom", clues = clues, seed = seed and Long.MAX_VALUE)).board)
+
+    override fun assess(grid: String) =
+        requireNotNull(call(Request("assess", grid = grid)).assessment)
 
     override fun generate(level: Level, seed: Long) =
         requireNotNull(

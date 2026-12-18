@@ -6,8 +6,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -16,62 +20,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun Controls(game: GameViewModel) {
+fun Controls(game: GameViewModel, onBounds: (Rect) -> Unit) {
     val board = game.board ?: return
     val selected = game.selected
-    val editing = !game.busy && !game.auto && game.solution == null
+    val editing = !game.working && !game.auto && game.solution == null
     val canType = editing && selected != null && board.givens[selected] == '0'
-    Status(game)
+    MessagePanel(game)
     if (!game.creating && game.solution == null) TimerRow(game)
     Actions(game, editing)
     if (!game.auto && game.solution == null) {
         Toolbar(game, editing)
         NumberPad(game, canType)
-        StringPanel(game)
+        StringPanel(game, onBounds)
     }
 }
 
-@Composable
-private fun Status(game: GameViewModel) {
-    val board = game.board ?: return
-    val note =
-        when {
-            game.message.isNotBlank() -> game.message
-            game.solution != null -> "正在查看原题答案，做题进度已保留。"
-            board.conflicts.isNotEmpty() -> "同一行、列或宫有重复数字，请检查红色标记。"
-            game.pending != null -> game.pending!!.finding.explanation()
-            game.creating && game.validated -> "校验通过，题目有且只有一个解。"
-            game.creating -> "已填 ${board.grid.count { it != '0' }} 格 · 完成后点「校验」检查唯一解。"
-            board.complete -> if (game.seconds > 0) "全部正确！用时 ${game.timeLabel()}" else "全部正确！"
-            game.auto -> "正在自动推理，可随时暂停并接手。"
-
-            game.tool == Tool.Pencil -> "笔记模式 · 选择格子和数字，恢复已删除的候选数。"
-            game.tool == Tool.Eraser -> "橡皮模式 · 选择格子和数字，删除单个候选数。"
-            else ->
-                "本题 · ${game.level?.title ?: "自建"} · 已知 ${board.givens.count { it != '0' }} 格。点选格子后填数。"
-        }
-
-    val warning =
-        game.solution == null &&
-            (board.conflicts.isNotEmpty() || game.message.isNotEmpty() && !game.validated)
-    Surface(
-        color = if (warning) colors.errorContainer else colors.secondaryContainer,
-        shape = RoundedCornerShape(12.dp),
-        modifier =
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-            },
-    ) {
-        Text(
-            note,
-            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            fontSize = 14.sp,
-            color = colors.onSurface,
-        )
-    }
-}
-
-private fun GameViewModel.timeLabel() = "%02d:%02d".format(seconds / 60, seconds % 60)
+internal fun GameViewModel.timeLabel() = "%02d:%02d".format(seconds / 60, seconds % 60)
 
 @Composable
 private fun TimerRow(game: GameViewModel) {
@@ -84,18 +48,26 @@ private fun TimerRow(game: GameViewModel) {
             )
         }
         if (!game.timing && game.board?.complete == false) {
-            TextButton(game::startTimer, enabled = !game.busy && !game.auto) {
-                Text(if (game.seconds == 0L) "开始挑战" else "继续计时")
+            TextButton(game::startTimer, enabled = !game.working && !game.auto) {
+                Text(
+                    if (game.seconds == 0L) stringResource(R.string.start)
+                    else stringResource(R.string.resume_clock)
+                )
             }
         }
         Spacer(Modifier.weight(1f))
-        ToolIcon(Glyph.Pencil, !game.busy && !game.auto, game.tool == Tool.Pencil) {
+        ToolIcon(Glyph.Pencil, !game.working && !game.auto, game.tool == Tool.Pencil) {
             game.toggleTool(Tool.Pencil)
         }
-        ToolIcon(Glyph.Eraser, !game.busy && !game.auto, game.tool == Tool.Eraser) {
+        ToolIcon(Glyph.Eraser, !game.working && !game.auto, game.tool == Tool.Eraser) {
             game.toggleTool(Tool.Eraser)
         }
-        Chip("候选数", game.candidates || game.auto, !game.busy && !game.auto, game::toggleCandidates)
+        Chip(
+            stringResource(R.string.candidates),
+            game.candidates || game.auto,
+            !game.working && !game.auto,
+            game::toggleCandidates,
+        )
     }
 }
 
@@ -131,21 +103,48 @@ private fun Actions(game: GameViewModel, editing: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             game.creating -> {
-                Action("校验", Modifier.weight(1f), editing, primary = true, game::validate)
-                Action("清空盘面", Modifier.weight(1f), editing && board.grid.any { it != '0' }) {
+                Action(
+                    stringResource(R.string.verify),
+                    Modifier.weight(1f),
+                    editing,
+                    primary = true,
+                    game::validate,
+                )
+                Action(
+                    stringResource(R.string.clear_board),
+                    Modifier.weight(1f),
+                    editing && board.grid.any { it != '0' },
+                ) {
                     clear = true
                 }
             }
-            game.auto ->
-                Action("暂停并接手", Modifier.weight(1f), primary = true, onClick = game::stopAuto)
+            game.auto -> {
+                Action(
+                    if (game.paused) stringResource(R.string.resume)
+                    else stringResource(R.string.pause),
+                    Modifier.weight(1f),
+                    onClick = game::togglePause,
+                )
+                Action(
+                    stringResource(R.string.takeover),
+                    Modifier.weight(1f),
+                    primary = true,
+                    onClick = game::stopAuto,
+                )
+            }
             game.solution != null ->
-                Action("返回做题", Modifier.weight(1f), primary = true, onClick = game::toggleSolution)
+                Action(
+                    stringResource(R.string.back_play),
+                    Modifier.weight(1f),
+                    primary = true,
+                    onClick = game::toggleSolution,
+                )
             else -> {
                 val label =
                     when {
-                        game.pending == null -> "提示"
-                        game.pending!!.finding.fill != null -> "揭晓数字"
-                        else -> "应用排除"
+                        game.pending == null -> stringResource(R.string.hint)
+                        game.pending!!.finding.fill != null -> stringResource(R.string.reveal)
+                        else -> stringResource(R.string.apply_removals)
                     }
                 Action(
                     label,
@@ -155,20 +154,44 @@ private fun Actions(game: GameViewModel, editing: Boolean) {
                     game::hint,
                 )
                 Action(
-                    "自动推理",
+                    stringResource(R.string.auto_play),
                     Modifier.weight(1f),
                     editing && !board.complete,
                     onClick = game::startAuto,
                 )
-                Action("查看答案", Modifier.weight(1f), editing, onClick = game::toggleSolution)
+                Action(
+                    stringResource(R.string.view_answer),
+                    Modifier.weight(1f),
+                    editing,
+                    onClick = game::toggleSolution,
+                )
             }
         }
     }
-    if (clear) Confirm("清空自建盘面？", "将清除盘面和编辑历史，字符串框的内容会保留。", { clear = false }, game::clearDraft)
+    if (clear)
+        Confirm(
+            stringResource(R.string.clear_title),
+            stringResource(R.string.clear_body),
+            { clear = false },
+            game::clearDraft,
+        )
     if (game.creating && game.validated) {
-        Action("挑战这道自己出的题", Modifier.fillMaxWidth(), editing, primary = true) { challenge = true }
+        Action(
+            stringResource(R.string.own_challenge),
+            Modifier.fillMaxWidth(),
+            editing,
+            primary = true,
+        ) {
+            challenge = true
+        }
     }
-    if (challenge) Confirm("开始挑战？", "当前做题进度会被替换，自建题面将保留。", { challenge = false }, game::challenge)
+    if (challenge)
+        Confirm(
+            stringResource(R.string.challenge_title),
+            stringResource(R.string.challenge_body),
+            { challenge = false },
+            game::challenge,
+        )
 }
 
 @Composable
@@ -181,7 +204,10 @@ private fun Toolbar(game: GameViewModel, editing: Boolean) {
             ToolIcon(Glyph.Forward, editing && history.future.isNotEmpty(), onClick = game::redo)
             if (!game.creating) {
                 val changed =
-                    history.now.grid != history.now.givens || history.now.excluded.any { it != 0 }
+                    history.now.grid != history.now.givens ||
+                        history.now.excluded.any { it != 0 } ||
+                        history.now.manual.isNotEmpty()
+                TextButton(game::assess, enabled = editing) { Text(stringResource(R.string.rate)) }
                 ToolIcon(Glyph.Reset, editing && changed) { confirm = true }
             }
             val selected = game.selected
@@ -196,7 +222,13 @@ private fun Toolbar(game: GameViewModel, editing: Boolean) {
             }
         }
     }
-    if (confirm) Confirm("重置本题？", "仅保留已知数，可以撤销。", { confirm = false }, game::reset)
+    if (confirm)
+        Confirm(
+            stringResource(R.string.reset_title),
+            stringResource(R.string.reset_body),
+            { confirm = false },
+            game::reset,
+        )
 }
 
 @Composable
@@ -230,7 +262,8 @@ fun Action(
 }
 
 @Composable
-private fun StringPanel(game: GameViewModel) {
+private fun StringPanel(game: GameViewModel, onBounds: (Rect) -> Unit) {
+    DisposableEffect(game) { onDispose { game.keyboardEditing = false } }
     val grid = game.board!!.grid.chunked(9).joinToString("\n")
     val input = game.draftText
     val focus = LocalFocusManager.current
@@ -243,13 +276,18 @@ private fun StringPanel(game: GameViewModel) {
     }
     val clipboard = LocalClipboardManager.current
     val text = if (game.creating) input else grid
-    Section(if (game.creating) "题面字符串" else "当前盘面") {
+    Section(
+        if (game.creating) stringResource(R.string.draft_string)
+        else stringResource(R.string.current_grid)
+    ) {
         if (game.creating) {
             OutlinedTextField(
                 input,
                 game::editText,
-                Modifier.fillMaxWidth(),
-                placeholder = { Text("粘贴 81 位字符串，用 0 或 . 表示空格") },
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                    .onFocusChanged { game.keyboardEditing = it.isFocused },
+                placeholder = { Text(stringResource(R.string.input_hint)) },
                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                 minLines = 3,
                 maxLines = 9,
@@ -266,19 +304,30 @@ private fun StringPanel(game: GameViewModel) {
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (game.creating) {
-                Action("字符串→盘面", Modifier.weight(1f), !game.busy && input.isNotBlank(), true) {
+                Action(
+                    stringResource(R.string.to_grid),
+                    Modifier.weight(1f),
+                    !game.working && input.isNotBlank(),
+                    true,
+                ) {
                     focus.clearFocus()
                     game.importDraft(input)
                 }
-                Action("盘面→字符串", Modifier.weight(1f), !game.busy) { game.exportDraft() }
+                Action(
+                    stringResource(R.string.to_text),
+                    Modifier.weight(1f),
+                    !game.working && game.board!!.grid.any { it != '0' },
+                ) {
+                    game.exportDraft()
+                }
             }
             ToolIcon(Glyph.Copy, text.isNotBlank()) {
                 clipboard.setText(AnnotatedString(text))
                 copied = true
             }
             if (game.creating) ToolIcon(Glyph.Close, input.isNotEmpty()) { game.editText("") }
-            if (!game.creating && copied) Text("已复制")
+            if (!game.creating && copied) Text(stringResource(R.string.copied))
         }
-        if (game.creating && copied) Text("已复制")
+        if (game.creating && copied) Text(stringResource(R.string.copied))
     }
 }

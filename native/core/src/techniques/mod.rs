@@ -1,6 +1,8 @@
 //! Read-only finders share a registry. Only the dispatcher can commit a deduction.
+mod gsp;
 mod locked;
-mod pairs;
+mod subsets;
+pub use gsp::Symmetry;
 mod singles;
 
 use crate::board::{bit, cells, digits, units};
@@ -8,29 +10,60 @@ use crate::{check, Board, Check, Error, Grid};
 use serde::Serialize;
 
 struct Technique {
+    weight: u16,
     key: &'static str,
     find: fn(&Board) -> Option<Deduction>,
 }
 const REGISTRY: &[Technique] = &[
     Technique {
         key: "nakedSingle",
+        weight: 23,
         find: singles::naked,
     },
     Technique {
         key: "hiddenSingle",
+        weight: 15,
         find: singles::hidden,
     },
     Technique {
         key: "lockedCandidate",
+        weight: 26,
         find: locked::find,
     },
     Technique {
+        key: "gsp",
+        weight: 28,
+        find: gsp::find,
+    },
+    Technique {
         key: "nakedPair",
-        find: pairs::naked,
+        weight: 30,
+        find: subsets::naked::<2>,
     },
     Technique {
         key: "hiddenPair",
-        find: pairs::hidden,
+        weight: 34,
+        find: subsets::hidden::<2>,
+    },
+    Technique {
+        key: "nakedTriple",
+        weight: 36,
+        find: subsets::naked::<3>,
+    },
+    Technique {
+        key: "hiddenTriple",
+        weight: 40,
+        find: subsets::hidden::<3>,
+    },
+    Technique {
+        key: "nakedQuad",
+        weight: 50,
+        find: subsets::naked::<4>,
+    },
+    Technique {
+        key: "hiddenQuad",
+        weight: 54,
+        find: subsets::hidden::<4>,
     },
 ];
 
@@ -59,6 +92,10 @@ pub struct Deduction {
     pub digits: Vec<u8>,
     pub unit: Option<usize>,
     pub target: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symmetry: Option<Symmetry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
 }
 
 impl Deduction {
@@ -70,6 +107,8 @@ impl Deduction {
             digits: vec![digit],
             unit,
             target: None,
+            symmetry: None,
+            kind: None,
         }
     }
     fn eliminate(
@@ -89,6 +128,8 @@ impl Deduction {
             digits,
             unit: Some(unit),
             target,
+            symmetry: None,
+            kind: None,
         })
     }
 
@@ -186,6 +227,49 @@ pub fn search(board: &Board, order: &[String], all: bool) -> Result<Vec<(Finding
     Ok(result)
 }
 
+pub fn advanced_order() -> Vec<&'static str> {
+    let mut chain = REGISTRY.iter().collect::<Vec<_>>();
+    chain.sort_by_key(|t| std::cmp::Reverse(t.weight));
+    chain.into_iter().map(|t| t.key).collect()
+}
+
+#[derive(Serialize, Debug, Default)]
+pub struct Assessment {
+    steps: usize,
+    peak: u16,
+    sum: u32,
+    hardest: Option<&'static str>,
+    solved: bool,
+}
+
+/// Always start from original clues, independent of hint preferences.
+/// Weights are tenths of a point. An incomplete trace is not a final rating.
+pub fn assess(grid: Grid) -> Result<Assessment, Error> {
+    let answer = match check(&grid)? {
+        Check::Unique(solution) => solution,
+        Check::NoSolution => return Err(Error::NoSolution),
+        Check::Multiple => return Err(Error::Multiple),
+    };
+    let mut board = Board::new(grid);
+    let mut report = Assessment::default();
+    while board.grid != answer {
+        let Some((tech, step)) = REGISTRY
+            .iter()
+            .find_map(|t| (t.find)(&board).map(|s| (t, s)))
+        else {
+            return Ok(report);
+        };
+        board = step.apply(&board, &answer)?;
+        report.steps += 1;
+        report.sum += u32::from(tech.weight);
+        if tech.weight > report.peak {
+            report.peak = tech.weight;
+            report.hardest = Some(tech.key);
+        }
+    }
+    report.solved = true;
+    Ok(report)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

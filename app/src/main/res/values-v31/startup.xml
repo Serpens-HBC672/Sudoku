@@ -1,0 +1,7 @@
+<resources>
+    <!-- Let Android show its required launch screen with a static, mask-safe mark. -->
+    <style name="Theme.Sudoku" parent="Base.Sudoku">
+        <item name="android:windowSplashScreenBackground">@color/canvas</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/start_grid</item>
+    </style>
+</resources>

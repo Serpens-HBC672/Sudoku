@@ -8,20 +8,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
-enum class Glyph(val label: String) {
-    Undo("撤销"),
-    Forward("前进"),
-    Reset("重置"),
-    Pencil("笔记"),
-    Eraser("橡皮"),
-    Clear("清除这一格"),
-    Copy("复制"),
-    Close("清空输入框"),
-    Help("说明"),
-    Grip("拖动排序"),
+enum class Glyph(val labelId: Int) {
+    Undo(R.string.undo),
+    Forward(R.string.forward),
+    Reset(R.string.reset),
+    Pencil(R.string.pencil),
+    Eraser(R.string.eraser),
+    Clear(R.string.clear_cell),
+    Copy(R.string.copy),
+    Close(R.string.clear_text),
+    Help(R.string.help),
+    Grip(R.string.drag),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,7 +31,7 @@ fun ToolIcon(
     glyph: Glyph,
     enabled: Boolean = true,
     active: Boolean = false,
-    label: String = glyph.label,
+    label: String = stringResource(glyph.labelId),
     onClick: () -> Unit,
 ) {
     TooltipBox(

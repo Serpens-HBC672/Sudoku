@@ -57,4 +57,43 @@ class NativeEngineTest {
         assertEquals(board.givens, current.givens)
         assertTrue(engine.hints(current, engine.catalog()).isEmpty())
     }
+
+    @Test
+    fun tenTechniquesAssessmentAndSymmetryPayload() {
+        val catalog = engine.catalog()
+        assertEquals(
+            listOf(
+                "nakedSingle",
+                "hiddenSingle",
+                "lockedCandidate",
+                "gsp",
+                "nakedPair",
+                "hiddenPair",
+                "nakedTriple",
+                "hiddenTriple",
+                "nakedQuad",
+                "hiddenQuad",
+            ),
+            catalog,
+        )
+        assertEquals("hiddenQuad", engine.catalog(advanced = true).first())
+        val custom = engine.custom(17, 2)
+        assertEquals(17, custom.givens.count { it != '0' })
+        val solution = engine.solveUnique(custom.givens)
+        val report = engine.assess(solution.replaceRange(0, 1, "0"))
+        assertTrue(report.solved)
+        assertEquals(1, report.steps)
+        assertEquals("nakedSingle", report.hardest)
+        assertEquals(23, report.peak)
+        val multiple = assertFailsWith<EngineError> { engine.solveUnique("0".repeat(81)) }
+        assertTrue(multiple.differences.isNotEmpty())
+        val symmetric =
+            engine.load(
+                "000001002003000040050060700000800070007003800900050001006080200040600007200009060"
+            )
+        val step = engine.hints(symmetric, listOf("gsp")).single().finding
+        assertEquals("axis", step.kind)
+        assertEquals("diagonal", step.symmetry)
+        assertEquals(18, step.eliminations.size)
+    }
 }

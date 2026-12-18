@@ -10,6 +10,8 @@ data class Board(
     val masks: List<Int>,
     val conflicts: List<Int>,
     val complete: Boolean,
+    // Display-only annotations. Never pass these as solver constraints.
+    val manual: List<Int> = emptyList(),
 ) {
     fun position() = Position(givens, grid, excluded)
 }
@@ -27,6 +29,8 @@ data class Finding(
     val digits: List<Int>,
     val unit: Int?,
     val target: Int?,
+    val symmetry: String? = null,
+    val kind: String? = null,
 )
 
 /** A preview and the corresponding validated state, applied together or discarded. */
@@ -38,10 +42,23 @@ enum class Level {
     Hard,
 }
 
-class EngineError(val code: String) : Exception(code)
+@Serializable
+data class Assessment(
+    val steps: Int,
+    val peak: Int,
+    val sum: Int,
+    val hardest: String?,
+    val solved: Boolean,
+)
+
+class EngineError(val code: String, val differences: List<Int> = emptyList()) : Exception(code)
 
 interface SudokuEngine {
-    fun catalog(): List<String>
+    fun catalog(advanced: Boolean = false): List<String>
+
+    fun custom(clues: Int, seed: Long): Board
+
+    fun assess(grid: String): Assessment
 
     fun generate(level: Level, seed: Long): Board
 

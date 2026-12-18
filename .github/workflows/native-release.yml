@@ -219,7 +219,7 @@ jobs:
           - Sudoku-$tag-android-test.apk 使用独立包名，可与旧版并排安装。不同构建的测试签名可能不同。
           - Sudoku-$tag-android.apk 使用原正式签名，会更新同包名旧版。旧网页存档尚未迁移，请先导出题面。降级可能需要卸载。
           - AAB 用于分发，手机直接安装请下载 APK。校验值见 SHA256SUMS.txt。
-          - 当前已迁移五种基础技巧，完整技巧链与 SE 评级尚未迁移。
+          - 当前已迁移至隐式四数组，完整技巧链与 SE 评级仍在迁移中。
           EOF
           args=("$tag" --target "$GITHUB_SHA" --title "Sudoku $tag" --notes-file "$RUNNER_TEMP/notes")
           if [[ "$PREVIEW" == true ]]; then args+=(--prerelease --latest=false); fi

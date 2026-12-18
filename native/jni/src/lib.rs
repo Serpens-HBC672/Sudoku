@@ -7,7 +7,7 @@ use jni::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sudoku_core::{check, generate, techniques, Board, Check, Difficulty, Error, Grid};
+use sudoku_core::{generate, techniques, Board, Check, Difficulty, Error, Grid};
 
 #[derive(Deserialize)]
 struct Position {
@@ -29,6 +29,13 @@ impl Position {
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Command {
     Catalog,
+    Custom {
+        clues: usize,
+        seed: u64,
+    },
+    Assess {
+        grid: String,
+    },
     Generate {
         level: Difficulty,
         seed: u64,
@@ -63,7 +70,15 @@ enum Command {
 
 fn execute(command: Command) -> Result<Value, Error> {
     let board = match command {
-        Command::Catalog => return Ok(json!({"keys":techniques::keys().collect::<Vec<_>>()})),
+        Command::Catalog => {
+            return Ok(
+                json!({"keys":techniques::keys().collect::<Vec<_>>(),"advanced":techniques::advanced_order()}),
+            )
+        }
+        Command::Custom { clues, seed } => Board::new(sudoku_core::custom(clues, seed)?),
+        Command::Assess { grid } => {
+            return Ok(json!({"assessment":techniques::assess(Grid::parse(&grid)?)?}))
+        }
         Command::Generate { level, seed } => Board::new(generate(level, seed)?),
         Command::Load { grid, draft } => {
             let grid = Grid::parse(&grid)?;
@@ -86,11 +101,12 @@ fn execute(command: Command) -> Result<Value, Error> {
             remove,
         } => position.board()?.candidate(cell, digit, remove)?,
         Command::Check { grid } => {
-            return match check(&Grid::parse(&grid)?)? {
+            let (result, diffs) = sudoku_core::inspect(&Grid::parse(&grid)?)?;
+            return match result {
                 Check::NoSolution => Err(Error::NoSolution),
-                Check::Multiple => Err(Error::Multiple),
+                Check::Multiple => Ok(json!({"error":"multiple","differences":diffs})),
                 Check::Unique(solution) => Ok(json!({"solution":solution.encode()})),
-            }
+            };
         }
         Command::Hint {
             position,

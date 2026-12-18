@@ -1,7 +1,11 @@
 <resources>
     <string name="app_name">数独</string>
-    <style name="Theme.Sudoku" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Base.Sudoku" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#E7ECEA</item>
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
+    <color name="canvas">#E7ECEA</color>
+    <style name="Theme.Sudoku" parent="Base.Sudoku">
+        <item name="android:windowDisablePreview">true</item>
     </style>
 </resources>

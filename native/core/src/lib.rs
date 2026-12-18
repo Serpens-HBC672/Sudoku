@@ -5,8 +5,8 @@ mod generate;
 pub mod techniques;
 
 pub use board::{Board, Grid, Snapshot};
-pub use dlx::{check, Check};
-pub use generate::{count_solutions, generate, Difficulty};
+pub use dlx::{check, inspect, Check};
+pub use generate::{count_solutions, custom, generate, Difficulty};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

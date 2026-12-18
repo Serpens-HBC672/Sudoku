@@ -1,11 +1,13 @@
 package io.github.serpenshbc672.sudoku
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -14,38 +16,73 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun Settings(game: GameViewModel) {
     var sorting by remember { mutableStateOf(false) }
-    Section("外观") {
-        Setting("主题", "跟随系统会随设备的明暗设置切换。浅色和深色会固定使用所选配色，同时调整棋盘、数字、候选数和提示。") {
-            Row {
-                ThemeChoice.entries.forEach { theme ->
-                    Chip(theme.title, game.theme == theme) { game.setAppearance(theme) }
-                }
+    Section(stringResource(R.string.appearance)) {
+        Row {
+            ThemeChoice.entries.forEach { theme ->
+                Chip(theme.title, game.theme == theme) { game.setAppearance(theme) }
             }
         }
+        Toggle(stringResource(R.string.remember_theme), game.rememberTheme, game::keepAppearance)
     }
-    Section("提示与自动推理") {
-        Setting("列出全部可用技巧", "开启后，手动提示会列出当前能用的技巧，由你选择一项预览。关闭时只展示排序最靠前的一项。自动推理始终按顺序寻找第一项，无匹配时停止。") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("列出全部可用技巧", Modifier.weight(1f), fontSize = 15.sp)
-                Switch(
-                    checked = game.listHints,
-                    onCheckedChange = { game.toggleList() },
-                    modifier = Modifier.semantics { contentDescription = "列出全部可用技巧" },
-                )
-            }
+    Section(stringResource(R.string.hint_settings)) {
+        Setting(stringResource(R.string.advanced), stringResource(R.string.advanced_help)) {
+            Toggle(stringResource(R.string.advanced), game.advanced, game::preferAdvanced)
+        }
+        Setting(stringResource(R.string.list_hints), stringResource(R.string.list_help)) {
+            Toggle(stringResource(R.string.list_hints), game.listHints) { game.toggleList() }
         }
         HorizontalDivider()
-        Setting(
-            "技巧顺序",
-            "拖动右侧六点手柄调整优先级，越靠上越先尝试。也可以点手柄指定位置。顺序保存在本机，只影响提示和自动推理，不改变题目校验。恢复默认会撤销自定义排序。",
-        ) {
+        Setting(stringResource(R.string.technique_order), stringResource(R.string.order_help)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("技巧顺序 · ${game.order.size} 项", Modifier.weight(1f), fontSize = 15.sp)
-                TextButton({ sorting = true }) { Text("调整顺序") }
+                Text(
+                    stringResource(R.string.order_count, game.order.size),
+                    Modifier.weight(1f),
+                    fontSize = 15.sp,
+                )
+                TextButton({ sorting = true }) { Text(stringResource(R.string.change_order)) }
             }
+        }
+        Text(stringResource(R.string.auto_time, game.interval / 1000f))
+        val intervalLabel = stringResource(R.string.auto_interval)
+        Slider(
+            value = game.interval.toFloat(),
+            onValueChange = { game.setIntervalMs(kotlin.math.round(it / 100f).toInt() * 100) },
+            valueRange = 800f..10000f,
+            steps = 91,
+            colors =
+                SliderDefaults.colors(
+                    activeTickColor = androidx.compose.ui.graphics.Color.Transparent,
+                    inactiveTickColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
+            modifier = Modifier.semantics { contentDescription = intervalLabel },
+        )
+        Text(
+            stringResource(R.string.interval_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+    }
+    Section(stringResource(R.string.more_settings)) {
+        Toggle(stringResource(R.string.performance), game.monitor, game::monitorPerformance)
+        KeyboardSettings(game)
+        TextButton(game::clearPreferences, enabled = game.rememberKeys || game.rememberTheme) {
+            Text(stringResource(R.string.clear_preferences))
         }
     }
     if (sorting) OrderDialog(game) { sorting = false }
+}
+
+@Composable
+internal fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value, role = Role.Switch, onValueChange = change)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), fontSize = 15.sp)
+        Switch(checked = value, onCheckedChange = null)
+    }
 }
 
 @Composable
@@ -53,7 +90,12 @@ private fun Setting(title: String, help: String, content: @Composable () -> Unit
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { content() }
-        ToolIcon(Glyph.Help, label = if (expanded) "收起${title}说明" else "${title}说明") {
+        ToolIcon(
+            Glyph.Help,
+            label =
+                if (expanded) stringResource(R.string.hide_help, title)
+                else stringResource(R.string.show_help, title),
+        ) {
             expanded = !expanded
         }
     }

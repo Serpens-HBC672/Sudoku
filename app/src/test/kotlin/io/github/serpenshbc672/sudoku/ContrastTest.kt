@@ -17,6 +17,8 @@ class ContrastTest {
     fun bothThemesMeetTextAndGridThresholds() {
         for (theme in listOf(day, night)) with(theme) {
             contrast(onPrimary, primary)
+            contrast(onSecondary, secondary)
+            contrast(onError, error)
             for (bg in listOf(background, surface, surfaceContainerLowest)) {
                 for (ink in listOf(onSurface, onSurfaceVariant, primary, error)) contrast(ink, bg)
                 contrast(outline, bg, 3.0)

@@ -11,6 +11,11 @@ pub enum Check {
 }
 
 pub fn check(grid: &Grid) -> Result<Check, Error> {
+    inspect(grid).map(|(result, _)| result)
+}
+
+/// Retain only the differing cell indices, not both solutions.
+pub fn inspect(grid: &Grid) -> Result<(Check, Vec<usize>), Error> {
     let (used, conflicts) = grid.constraints();
     if !conflicts.is_empty() {
         return Err(Error::Conflict);
@@ -32,7 +37,7 @@ pub fn check(grid: &Grid) -> Result<Check, Error> {
     }
     let mut path = Grid::EMPTY;
     search.visit(&mut path)?;
-    Ok(search.result)
+    Ok((search.result, search.differences))
 }
 
 const COLS: usize = 324;
@@ -52,6 +57,7 @@ struct Cover {
     nodes: Vec<Node>,
     size: [usize; COLS + 1],
     result: Check,
+    differences: Vec<usize>,
     remaining: usize,
 }
 
@@ -73,6 +79,7 @@ impl Cover {
             nodes,
             size: [0; COLS + 1],
             result: Check::NoSolution,
+            differences: vec![],
             remaining: 2_000_000,
         }
     }
@@ -140,7 +147,11 @@ impl Cover {
         if col == 0 {
             self.result = match self.result {
                 Check::NoSolution => Check::Unique(*path),
-                _ => Check::Multiple,
+                Check::Unique(first) => {
+                    self.differences = (0..81).filter(|&i| first.0[i] != path.0[i]).collect();
+                    Check::Multiple
+                }
+                Check::Multiple => Check::Multiple,
             };
             return Ok(());
         }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -26,9 +27,12 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
     Dialog(onDismissRequest = dismiss) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surface) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("技巧顺序", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "拖动手柄排序，或点手柄指定位置。",
+                    stringResource(R.string.technique_order),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    stringResource(R.string.drag_help),
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -36,8 +40,8 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
                     target = it
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(game::resetOrder) { Text("恢复默认顺序") }
-                    TextButton(dismiss) { Text("完成") }
+                    TextButton(game::resetOrder) { Text(stringResource(R.string.reset_order)) }
+                    TextButton(dismiss) { Text(stringResource(R.string.done)) }
                 }
             }
         }
@@ -52,7 +56,7 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
                 OutlinedTextField(
                     number,
                     { number = it.filter(Char::isDigit).take(5) },
-                    label = { Text("移到第几位（1–${game.order.size}）") },
+                    label = { Text(stringResource(R.string.move_to, game.order.size)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -65,10 +69,12 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
                     },
                     enabled = destination != null,
                 ) {
-                    Text("移动")
+                    Text(stringResource(R.string.move))
                 }
             },
-            dismissButton = { TextButton({ target = null }) { Text("取消") } },
+            dismissButton = {
+                TextButton({ target = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 }
@@ -116,6 +122,8 @@ internal fun ReorderList(
         itemsIndexed(preview, key = { _, key -> key }) { index, key ->
             val label = techniqueName(key)
             val active = key == dragged
+            val adjust = stringResource(R.string.adjust_technique, label)
+            val position = stringResource(R.string.position, index + 1)
             Row(
                 Modifier.fillMaxWidth()
                     .zIndex(if (active) 1f else 0f)
@@ -134,8 +142,8 @@ internal fun ReorderList(
                 Box(
                     Modifier.size(48.dp)
                         .semantics {
-                            contentDescription = "调整$label"
-                            stateDescription = "第 ${index+1} 位"
+                            contentDescription = adjust
+                            stateDescription = position
                         }
                         .pointerInput(key, order) {
                             detectDragGestures(
@@ -163,7 +171,9 @@ internal fun ReorderList(
                                 reposition()
                             }
                         }
-                        .clickable(onClickLabel = "指定位置") { specify(key) },
+                        .clickable(onClickLabel = stringResource(R.string.choose_position)) {
+                            specify(key)
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Symbol(Glyph.Grip)

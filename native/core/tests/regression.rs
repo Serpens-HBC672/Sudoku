@@ -155,3 +155,41 @@ fn input_and_error_boundaries() {
         Error::WrongEntry
     );
 }
+
+#[test]
+fn five_more_finders_match_archived_oracle() {
+    let expected: Vec<Value> =
+        serde_json::from_str(include_str!("../../../fixtures/subset-findings.json")).unwrap();
+    let keys = [
+        "gsp",
+        "nakedTriple",
+        "hiddenTriple",
+        "nakedQuad",
+        "hiddenQuad",
+    ]
+    .map(str::to_owned);
+    assert_eq!(expected.len(), 57);
+    for (index, (grid, _)) in corpus().into_iter().enumerate() {
+        let steps = techniques::suggest(&Board::new(grid), &keys).unwrap();
+        let actual: Vec<_> = steps.iter().map(|(f, _)| f).collect();
+        assert_eq!(json!(actual), expected[index], "case {}", index + 1);
+    }
+}
+
+#[test]
+fn custom_counts_and_advanced_order() {
+    for clues in [17, 21, 22, 30, 45] {
+        let grid = sudoku_core::custom(clues, 42).unwrap();
+        assert_eq!(grid.values().iter().filter(|&&d| d != 0).count(), clues);
+        assert_eq!(count_solutions(&grid), Ok(1));
+    }
+    assert_eq!(sudoku_core::custom(16, 1), Err(Error::InvalidMove));
+    assert_eq!(techniques::advanced_order().first(), Some(&"hiddenQuad"));
+    assert_eq!(techniques::advanced_order().last(), Some(&"hiddenSingle"));
+    let (_, differences) = sudoku_core::inspect(&Grid::EMPTY).unwrap();
+    assert!(!differences.is_empty());
+    for (puzzle, _) in corpus() {
+        let report = json!(techniques::assess(puzzle).unwrap());
+        assert!(report["steps"].as_u64().unwrap() <= 729);
+    }
+}

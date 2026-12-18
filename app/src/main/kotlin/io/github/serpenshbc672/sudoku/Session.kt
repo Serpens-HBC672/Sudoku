@@ -1,14 +1,15 @@
 package io.github.serpenshbc672.sudoku
 
+import androidx.compose.ui.res.stringResource
 import io.github.serpenshbc672.engine.Board
 import io.github.serpenshbc672.engine.Level
 import io.github.serpenshbc672.engine.Position
 import kotlinx.serialization.Serializable
 
-enum class Screen(val title: String) {
-    Play("做题"),
-    Create("自建"),
-    Settings("设置"),
+enum class Screen(val titleId: Int) {
+    Play(R.string.play),
+    Create(R.string.create),
+    Settings(R.string.settings),
 }
 
 enum class Tool {
@@ -17,10 +18,10 @@ enum class Tool {
     Eraser,
 }
 
-enum class ThemeChoice(val title: String) {
-    System("跟随系统"),
-    Light("浅色"),
-    Dark("深色"),
+enum class ThemeChoice(val titleId: Int) {
+    System(R.string.follow_system),
+    Light(R.string.light),
+    Dark(R.string.dark),
 }
 
 /** History is per screen and bounded. Only the current position goes to storage. */
@@ -48,4 +49,14 @@ data class SavedSession(
     val theme: ThemeChoice,
     val order: List<String>,
     val listHints: Boolean,
+    val manual: List<Int> = emptyList(),
+    val custom: Int? = null,
+    val bindings: Map<String, String> = emptyMap(),
+    val rememberKeys: Boolean = false,
+    val rememberTheme: Boolean = theme != ThemeChoice.System,
 )
+
+val Screen.title: String
+    @androidx.compose.runtime.Composable get() = stringResource(titleId)
+val ThemeChoice.title: String
+    @androidx.compose.runtime.Composable get() = stringResource(titleId)

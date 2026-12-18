@@ -1,6 +1,8 @@
 package io.github.serpenshbc672.sudoku
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,7 +11,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,49 +25,49 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun SudokuScreen(game: GameViewModel) {
-    val board = game.board
-    if (board == null) {
+    if (game.board == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (game.busy) CircularProgressIndicator()
-            else
+            if (!game.busy)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(game.message)
-                    TextButton(onClick = game::open) { Text("重试") }
+                    Text(stringResource(game.message ?: R.string.library_error))
+                    TextButton(onClick = game::open) { Text(stringResource(R.string.retry)) }
                 }
         }
         return
     }
-    LaunchedEffect(game.auto, game.pending, game.busy) {
-        if (game.auto && !game.busy) {
-            delay(if (game.pending == null) 300 else 1400)
+    LaunchedEffect(game.auto, game.paused, game.pending, game.busy, game.interval) {
+        if (game.auto && !game.paused && !game.busy) {
+            if (game.pending != null || game.lastStep != null) delay(game.interval / 2L)
             game.hint()
         }
     }
-    val scroll = key(game.screen, game.lobby) { rememberScrollState() }
+    val focus = LocalFocusManager.current
+    var fieldBounds by remember(game.screen) { mutableStateOf<Rect?>(null) }
     BoxWithConstraints(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 6.dp),
+        Modifier.fillMaxSize()
+            .pointerInput(game.screen) {
+                awaitEachGesture {
+                    val down =
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (game.keyboardEditing && fieldBounds?.contains(down.position) != true)
+                        focus.clearFocus()
+                }
+            }
+            .safeDrawingPadding()
+            .imePadding()
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val scroll = key(game.screen, game.lobby) { rememberScrollState() }
         val playing = game.screen == Screen.Play && !game.lobby
-        val showGrid = playing || game.creating
+        val showGrid = game.screen != Screen.Settings
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight && showGrid
         val spacing = Arrangement.spacedBy(if (wide) 4.dp else 8.dp)
-        val puzzle =
-            @Composable {
-                BoardView(
-                    board,
-                    game.selected,
-                    game.pending?.finding,
-                    game.solution,
-                    playing && (game.candidates || game.auto),
-                    game::select,
-                )
-            }
         val panel =
             @Composable {
                 if (game.creating) {
                     Text(
-                        "点选格子，再按数字键填入已知数。也可以粘贴题面。",
+                        stringResource(R.string.editor_help),
                         color = colors.onSurfaceVariant,
                         fontSize = 14.sp,
                     )
@@ -73,14 +79,15 @@ fun SudokuScreen(game: GameViewModel) {
                 Modifier.widthIn(max = side + 510.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.width(side).align(Alignment.CenterVertically)) { puzzle() }
+                Box(Modifier.width(side).align(Alignment.CenterVertically)) { Puzzle(game) }
                 Column(
                     Modifier.weight(1f).verticalScroll(scroll).padding(vertical = 6.dp),
                     verticalArrangement = spacing,
                 ) {
                     Header(game)
                     panel()
-                    Controls(game)
+                    if (playing || game.creating) Controls(game) { fieldBounds = it }
+                    else Lobby(game)
                 }
             }
         } else {
@@ -94,11 +101,11 @@ fun SudokuScreen(game: GameViewModel) {
                 Header(game)
                 when {
                     game.screen == Screen.Settings -> Settings(game)
-                    !showGrid -> Lobby(game)
                     else -> {
                         panel()
-                        puzzle()
-                        Controls(game)
+                        Puzzle(game)
+                        if (playing || game.creating) Controls(game) { fieldBounds = it }
+                        else Lobby(game)
                     }
                 }
             }
@@ -107,7 +114,7 @@ fun SudokuScreen(game: GameViewModel) {
     if (game.choices.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = game::cancelChoices,
-            title = { Text("可用技巧") },
+            title = { Text(stringResource(R.string.choices)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     game.choices.forEach { item ->
@@ -117,9 +124,28 @@ fun SudokuScreen(game: GameViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(game::cancelChoices) { Text("取消") } },
+            confirmButton = {
+                TextButton(game::cancelChoices) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
+}
+
+// Read the current position and the active page together, in the same composition.
+@Composable
+private fun Puzzle(game: GameViewModel) {
+    val playing = game.screen == Screen.Play && !game.lobby
+    val editable = playing || game.creating
+    val position = if (editable) game.board ?: return else emptyBoard
+    BoardView(
+        position,
+        if (editable) game.selected else null,
+        game.pending?.finding,
+        game.solution,
+        playing && (game.candidates || game.auto),
+        editable,
+        game::select,
+    )
 }
 
 @Composable
@@ -127,13 +153,18 @@ private fun Header(game: GameViewModel) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
-                "SUDOKU · 经典规则",
+                stringResource(R.string.subtitle),
                 fontSize = 10.sp,
                 letterSpacing = 1.sp,
                 color = colors.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text("数独", fontSize = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text(
+                stringResource(R.string.app_name),
+                fontSize = 29.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+            )
         }
         Row(Modifier.background(colors.surface, RoundedCornerShape(25.dp)).padding(4.dp)) {
             Screen.entries.forEach { screen ->
@@ -146,77 +177,97 @@ private fun Header(game: GameViewModel) {
 @Composable
 private fun Difficulty(game: GameViewModel) {
     var confirmation by remember { mutableStateOf(false) }
-    val enabled = !game.busy && !game.auto && game.solution == null
-    if (!game.lobby) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Level.entries.forEach { level ->
-                Chip(level.title, game.nextLevel == level, enabled) { game.selectLevel(level) }
-            }
-            Spacer(Modifier.weight(1f))
-            Action("生成新题", Modifier.widthIn(min = 86.dp), enabled) { confirmation = true }
-        }
-    } else {
+    var customDialog by remember { mutableStateOf(false) }
+    val enabled = !game.working && !game.auto && game.solution == null
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
         Level.entries.forEach { level ->
-            val chosen = game.nextLevel == level
-            Surface(
-                onClick = { game.selectLevel(level) },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth().semantics { selected = chosen },
-                shape = RoundedCornerShape(12.dp),
-                color = if (chosen) colors.primaryContainer else colors.background,
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp).heightIn(min = 60.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        level.title,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        when (level) {
-                            Level.Easy -> "已知数较多"
-                            Level.Medium -> "适合日常练习"
-                            Level.Hard -> "已知数较少"
-                        },
-                        color = colors.onSurfaceVariant,
-                        fontSize = 14.sp,
-                    )
-                    RadioButton(chosen, null, Modifier.padding(start = 12.dp))
-                }
+            Chip(level.title, game.nextLevel == level && game.nextClues == null, enabled) {
+                game.selectLevel(level)
             }
         }
-        Action(if (game.busy) "生成中…" else "生成新题", Modifier.fillMaxWidth(), enabled, true) {
+        Chip(
+            game.nextClues?.let { stringResource(R.string.clue_count, it) }
+                ?: stringResource(R.string.custom),
+            game.nextClues != null,
+            enabled,
+        ) {
+            customDialog = true
+        }
+        Action(
+            stringResource(R.string.generate),
+            Modifier.widthIn(min = 76.dp),
+            enabled,
+            primary = true,
+        ) {
             if (game.canResume) confirmation = true else game.generate()
         }
     }
+    if (customDialog) {
+        var clues by remember { mutableIntStateOf(game.nextClues ?: 30) }
+        AlertDialog(
+            onDismissRequest = { customDialog = false },
+            title = { Text(stringResource(R.string.custom_clues)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.clue_explain, clues))
+                    Slider(
+                        value = clues.toFloat(),
+                        onValueChange = { clues = kotlin.math.round(it).toInt() },
+                        valueRange = 17f..45f,
+                        steps = 27,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    game.selectClues(clues)
+                    customDialog = false
+                }) {
+                    Text(stringResource(R.string.choose))
+                }
+            },
+            dismissButton = {
+                TextButton({ customDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
     if (confirmation) {
-        Confirm("生成${game.nextLevel.title}新题？", "这会替换当前做题进度。", { confirmation = false }) {
-            game.generate()
-        }
+        val label =
+            game.nextClues?.let { stringResource(R.string.clue_count, it) } ?: game.nextLevel.title
+        Confirm(
+            stringResource(R.string.generate_question, label),
+            stringResource(R.string.replace_body),
+            { confirmation = false },
+            game::generate,
+        )
     }
 }
 
+private val emptyBoard =
+    io.github.serpenshbc672.engine.Board(
+        "0".repeat(81),
+        "0".repeat(81),
+        List(81) { 0 },
+        List(81) { 0 },
+        emptyList(),
+        false,
+    )
+
 @Composable
 private fun Lobby(game: GameViewModel) {
-    Spacer(Modifier.height(12.dp))
-    if (game.canResume) {
-        Section("上次的题目") {
-            val board = game.timeline!!.now
-            Text(
-                "${game.level?.title ?: "自建"} · 剩余 ${board.grid.count { it == '0' }} 格",
-                color = colors.onSurfaceVariant,
-            )
-            Action("继续上局", Modifier.fillMaxWidth(), !game.busy, true, game::resumeGame)
-        }
-    }
-    Section("选择新题难度") {
-        Text("生成后可自由练习，点「开始挑战」才会计时。", color = colors.onSurfaceVariant)
-        Difficulty(game)
-    }
-    Action("自建或导入题面", Modifier.fillMaxWidth(), !game.busy) { game.navigate(Screen.Create) }
-    if (game.message.isNotBlank()) Text(game.message, color = colors.error)
+    MessagePanel(game)
+    if (game.canResume)
+        Action(
+            stringResource(R.string.resume_game),
+            Modifier.fillMaxWidth(),
+            !game.working,
+            true,
+            game::resumeGame,
+        )
 }
 
 @Composable
@@ -230,10 +281,10 @@ fun Confirm(title: String, detail: String, dismiss: () -> Unit, action: () -> Un
                 dismiss()
                 action()
             }) {
-                Text("确定")
+                Text(stringResource(R.string.confirm))
             }
         },
-        dismissButton = { TextButton(dismiss) { Text("取消") } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
