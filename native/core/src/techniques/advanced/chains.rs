@@ -176,6 +176,11 @@ fn guardian_cycle(
                 continue;
             }
             let extra = others ^ at(j);
+            // A guardian is outside the ring. Reusing the same house
+            // for adjacent edges would put a ring vertex in the guard set.
+            if guards & at(j) != 0 || path.iter().any(|&i| extra & at(i) != 0) {
+                continue;
+            }
             let victims = targets & common(extra);
             if victims == 0 {
                 continue;

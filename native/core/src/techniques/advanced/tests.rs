@@ -122,6 +122,8 @@ fn fins_intersections_and_chains() {
         (13, "1"),
     ]);
     check_case("brokenWing", &b, 13, 1);
+    let ring = broken(&b).unwrap().pattern;
+    assert_eq!(ring, [0, 3, 30, 28, 10, 0, 4]);
     let b = diagram(&[(0, "1"), (3, "1"), (30, "1"), (28, "1"), (10, "1")]);
     check_case("xChain", &b, 10, 1);
     let b = diagram(&[(0, "12"), (3, "13"), (9, "23"), (12, "345")]);
