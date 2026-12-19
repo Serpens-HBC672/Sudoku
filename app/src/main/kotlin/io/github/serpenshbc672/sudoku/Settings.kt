@@ -2,7 +2,6 @@ package io.github.serpenshbc672.sudoku
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,7 +21,12 @@ fun Settings(game: GameViewModel) {
                 Chip(theme.title, game.theme == theme) { game.setAppearance(theme) }
             }
         }
-        Toggle(stringResource(R.string.remember_theme), game.rememberTheme, game::keepAppearance)
+        if (game.theme != ThemeChoice.System)
+            Toggle(
+                stringResource(R.string.remember_theme),
+                game.rememberTheme,
+                game::keepAppearance,
+            )
     }
     Section(stringResource(R.string.hint_settings)) {
         Setting(stringResource(R.string.advanced), stringResource(R.string.advanced_help)) {
@@ -104,7 +108,7 @@ private fun Setting(title: String, help: String, content: @Composable () -> Unit
 
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surface) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.surface) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             content()

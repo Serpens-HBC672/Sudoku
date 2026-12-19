@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -47,7 +48,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var advanced by mutableStateOf(false)
         private set
 
-    var interval by mutableStateOf(3000)
+    var interval by mutableIntStateOf(3000)
         private set
 
     var monitor by mutableStateOf(false)
@@ -256,7 +257,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             elapsed = saved.seconds * 1000
             accumulated = elapsed
             candidates = saved.candidates
-            theme = saved.theme
             listHints = saved.listHints
         } else {
             val empty = withContext(Dispatchers.Default) { engine.load(emptyGrid, draft = true) }
@@ -559,9 +559,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
+    // Android creates the next starting window before the Activity can draw.
+    // Update its mode on selection, even if the user immediately leaves Settings.
+    fun applyLaunchTheme() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val mode = launchMode(if (rememberTheme) theme else ThemeChoice.System)
+            getApplication<Application>()
+                .getSystemService(android.app.UiModeManager::class.java)
+                ?.setApplicationNightMode(mode)
+        }
+    }
+
     fun setAppearance(value: ThemeChoice) {
         theme = value
-        save()
+        keepAppearance(value != ThemeChoice.System)
     }
 
     fun preferAdvanced(value: Boolean) {
@@ -579,8 +590,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun keepAppearance(value: Boolean) {
-        rememberTheme = value
+        rememberTheme = value && theme != ThemeChoice.System
         save()
+        applyLaunchTheme()
     }
 
     fun keepKeys(value: Boolean) {
@@ -589,9 +601,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearPreferences() {
-        rememberTheme = false
         rememberKeys = false
-        save()
+        keepAppearance(false)
     }
 
     fun bind(action: String, key: String?) {

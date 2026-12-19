@@ -52,6 +52,39 @@ class GameScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h850dp-night-xhdpi")
+    fun explicitLightPersistsOnDarkSystemUntilOptOut() {
+        press("设置")
+        press("浅色")
+        ui.onNodeWithText("下次启动也用此外观").assertIsOn()
+        val app = ui.activity.application
+        // New ViewModel reads persisted data, unlike a configuration change.
+        fun restored() =
+            ui.runOnIdle {
+                val store = androidx.lifecycle.ViewModelStore()
+                try {
+                    androidx.lifecycle
+                        .ViewModelProvider(
+                            store,
+                            androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory(app),
+                        )[GameViewModel::class.java]
+                        .theme
+                } finally {
+                    store.clear()
+                }
+            }
+        kotlin.test.assertEquals(ThemeChoice.Light, restored())
+        kotlin.test.assertEquals(android.app.UiModeManager.MODE_NIGHT_NO, launchMode(restored()))
+        press("下次启动也用此外观")
+        ui.onNodeWithText("浅色").assertIsSelected()
+        kotlin.test.assertEquals(ThemeChoice.System, restored())
+        press("深色")
+        kotlin.test.assertEquals(ThemeChoice.Dark, restored())
+        press("跟随系统")
+        kotlin.test.assertEquals(ThemeChoice.System, restored())
+    }
+
+    @Test
     fun createChallengeHintAndUndo() {
         waitFor(hasText("做题"))
         press("自建")

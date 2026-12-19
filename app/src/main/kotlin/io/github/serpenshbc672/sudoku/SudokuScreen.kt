@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -166,7 +165,7 @@ private fun Header(game: GameViewModel) {
                 letterSpacing = 2.sp,
             )
         }
-        Row(Modifier.background(colors.surface, RoundedCornerShape(25.dp)).padding(4.dp)) {
+        Row(Modifier.background(colors.surface, MaterialTheme.shapes.large).padding(4.dp)) {
             Screen.entries.forEach { screen ->
                 Chip(screen.title, game.screen == screen) { game.navigate(screen) }
             }
@@ -293,7 +292,7 @@ fun Chip(text: String, active: Boolean, enabled: Boolean = true, click: () -> Un
     Surface(
         onClick = click,
         enabled = enabled,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.medium,
         color = if (active) colors.primary else Color.Transparent,
         contentColor =
             when {

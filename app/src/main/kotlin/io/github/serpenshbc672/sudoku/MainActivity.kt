@@ -1,7 +1,5 @@
 package io.github.serpenshbc672.sudoku
 
-import android.app.UiModeManager
-import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -10,12 +8,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         enableEdgeToEdge()
         val session = game // Initialize outside the read-only timer snapshot.
+        session.applyLaunchTheme()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 snapshotFlow { session.timing }
@@ -56,19 +57,6 @@ class MainActivity : ComponentActivity() {
                     ThemeChoice.Light -> false
                     ThemeChoice.System -> isSystemInDarkTheme()
                 }
-            // Android 12+ creates the splash before app code runs. Set the next
-            // launch mode when a preference is saved, not on every recomposition.
-            LaunchedEffect(game.theme, game.rememberTheme) {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val mode =
-                        when (if (game.rememberTheme) game.theme else ThemeChoice.System) {
-                            ThemeChoice.Light -> UiModeManager.MODE_NIGHT_NO
-                            ThemeChoice.Dark -> UiModeManager.MODE_NIGHT_YES
-                            ThemeChoice.System -> UiModeManager.MODE_NIGHT_AUTO
-                        }
-                    getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
-                }
-            }
             DisposableEffect(dark) {
                 window.setBackgroundDrawable(
                     (if (dark) night else day).background.toArgb().toDrawable()
@@ -81,7 +69,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            MaterialTheme(colorScheme = if (dark) night else day) {
+            MaterialTheme(colorScheme = if (dark) night else day, shapes = sudokuShapes) {
                 Surface(
                     Modifier.fillMaxSize().onPreviewKeyEvent {
                         it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
@@ -102,6 +90,15 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 }
+
+private val sudokuShapes =
+    Shapes(
+        extraSmall = RoundedCornerShape(4.dp),
+        small = RoundedCornerShape(7.dp),
+        medium = RoundedCornerShape(9.dp),
+        large = RoundedCornerShape(12.dp),
+        extraLarge = RoundedCornerShape(16.dp),
+    )
 
 val colors: ColorScheme
     @Composable get() = MaterialTheme.colorScheme

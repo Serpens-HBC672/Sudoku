@@ -90,7 +90,7 @@
     <string name="light">浅色</string>
     <string name="dark">深色</string>
     <string name="appearance">外观</string>
-    <string name="remember_theme">记住外观</string>
+    <string name="remember_theme">下次启动也用此外观</string>
     <string name="hint_settings">提示与自动推理</string>
     <string name="advanced">高级技巧优先</string>
     <string name="advanced_help">按技巧权重从高到低寻找下一步，暂时覆盖自定义顺序。影响手动提示和自动推理，不影响校验与测难度。开启时会关闭列出全部技巧。</string>

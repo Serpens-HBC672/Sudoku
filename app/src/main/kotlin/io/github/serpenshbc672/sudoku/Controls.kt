@@ -1,7 +1,6 @@
 package io.github.serpenshbc672.sudoku
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -80,7 +79,7 @@ private fun NumberPad(game: GameViewModel, canType: Boolean) {
                 enabled = canType,
                 modifier = Modifier.weight(1f),
                 color = colors.surfaceContainerLowest,
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                     Text(
@@ -198,7 +197,7 @@ private fun Actions(game: GameViewModel, editing: Boolean) {
 private fun Toolbar(game: GameViewModel, editing: Boolean) {
     var confirm by remember { mutableStateOf(false) }
     val history = game.timeline ?: return
-    Surface(color = colors.surface, shape = RoundedCornerShape(12.dp)) {
+    Surface(color = colors.surface, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             ToolIcon(Glyph.Undo, editing && history.past.isNotEmpty(), onClick = game::undo)
             ToolIcon(Glyph.Forward, editing && history.future.isNotEmpty(), onClick = game::redo)
@@ -243,7 +242,7 @@ fun Action(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         color = if (primary && enabled) colors.primary else colors.surface,
         contentColor =
             when {

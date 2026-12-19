@@ -1,5 +1,6 @@
 package io.github.serpenshbc672.sudoku
 
+import android.app.UiModeManager
 import androidx.compose.ui.res.stringResource
 import io.github.serpenshbc672.engine.Board
 import io.github.serpenshbc672.engine.Level
@@ -55,6 +56,13 @@ data class SavedSession(
     val rememberKeys: Boolean = false,
     val rememberTheme: Boolean = theme != ThemeChoice.System,
 )
+
+internal fun launchMode(choice: ThemeChoice) =
+    when (choice) {
+        ThemeChoice.Light -> UiModeManager.MODE_NIGHT_NO
+        ThemeChoice.Dark -> UiModeManager.MODE_NIGHT_YES
+        ThemeChoice.System -> UiModeManager.MODE_NIGHT_AUTO
+    }
 
 val Screen.title: String
     @androidx.compose.runtime.Composable get() = stringResource(titleId)

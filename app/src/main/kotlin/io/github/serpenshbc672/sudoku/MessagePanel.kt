@@ -2,7 +2,6 @@ package io.github.serpenshbc672.sudoku
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -69,7 +68,7 @@ fun MessagePanel(game: GameViewModel) {
     Surface(
         color =
             if (error != null || conflicts) colors.errorContainer else colors.secondaryContainer,
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier =
             Modifier.fillMaxWidth().then(frame).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
