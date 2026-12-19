@@ -169,7 +169,7 @@ fn guardian_cycle(
         for j in members(others) {
             let close = j == path[0];
             if close {
-                if path.len() < 5 || path.len() % 2 == 0 {
+                if path.len() < 5 || path.len() & 1 == 0 {
                     continue;
                 }
             } else if j < path[0] || path.contains(&j) || path.len() >= 11 {

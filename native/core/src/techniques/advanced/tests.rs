@@ -15,7 +15,10 @@ fn check_case(key: &str, b: &Board, cell: usize, digit: u8) {
     let find = REGISTRY.iter().find(|t| t.key == key).unwrap().find;
     let s = find(b).unwrap_or_else(|| panic!("missing {key}"));
     assert!(!s.pattern.is_empty());
-    assert!(s.eliminations.contains(&Fact { cell, digit }), "{key} {s:?}");
+    assert!(
+        s.eliminations.contains(&Fact { cell, digit }),
+        "{key} {s:?}"
+    );
     assert!(find(&diagram(&[])).is_none(), "{key}");
 }
 
