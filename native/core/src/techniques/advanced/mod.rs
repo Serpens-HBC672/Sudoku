@@ -3,10 +3,14 @@
 use super::*;
 mod chains;
 mod geometry;
+mod intersections;
+mod uniqueness;
 mod wings;
 
 pub(super) use chains::{broken, x_chain, xy_chain};
 pub(super) use geometry::{empty, finned};
+pub(super) use intersections::{fireworks, sue};
+pub(super) use uniqueness::{bug, extended, oddagon, rectangle, unique_loop};
 pub(super) use wings::{eri, w_wing, wxyz, xy, xyz, xyz_ring};
 
 const ALL_CELLS: u128 = (1 << 81) - 1;
@@ -65,7 +69,9 @@ fn union(b: &Board, set: u128) -> u16 {
 }
 
 fn places(b: &Board, mask: u16) -> u128 {
-    (0..81).filter(|&i| b.masks[i] & mask != 0).fold(0, |s, i| s | at(i))
+    (0..81)
+        .filter(|&i| b.masks[i] & mask != 0)
+        .fold(0, |s, i| s | at(i))
 }
 
 fn facts(set: u128, digit: u8) -> Vec<Fact> {
@@ -78,7 +84,12 @@ fn remove(b: &Board, set: u128, mask: u16) -> Vec<Fact> {
         .collect()
 }
 
-fn step(kind: &'static str, pattern: u128, mask: u16, eliminations: Vec<Fact>) -> Option<Deduction> {
+fn step(
+    kind: &'static str,
+    pattern: u128,
+    mask: u16,
+    eliminations: Vec<Fact>,
+) -> Option<Deduction> {
     if eliminations.is_empty() {
         return None;
     }
@@ -96,6 +107,8 @@ fn step(kind: &'static str, pattern: u128, mask: u16, eliminations: Vec<Fact>) -
 
 fn pairs(mask: u16) -> impl Iterator<Item = u16> {
     digits(mask).flat_map(move |a| {
-        digits(mask).filter(move |&b| b > a).map(move |b| bit(a) | bit(b))
+        digits(mask)
+            .filter(move |&b| b > a)
+            .map(move |b| bit(a) | bit(b))
     })
 }

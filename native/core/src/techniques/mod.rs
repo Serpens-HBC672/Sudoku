@@ -122,9 +122,34 @@ const REGISTRY: &[Technique] = &[
         find: advanced::xyz_ring,
     },
     Technique {
+        key: "bugPlusN",
+        weight: 50,
+        find: advanced::bug,
+    },
+    Technique {
+        key: "bivalueOddagon",
+        weight: 51,
+        find: advanced::oddagon,
+    },
+    Technique {
         key: "wxyzWing",
         weight: 46,
         find: advanced::wxyz,
+    },
+    Technique {
+        key: "uniqueRectangle",
+        weight: 45,
+        find: advanced::rectangle,
+    },
+    Technique {
+        key: "uniqueLoop",
+        weight: 50,
+        find: advanced::unique_loop,
+    },
+    Technique {
+        key: "extendedRectangle",
+        weight: 52,
+        find: advanced::extended,
     },
     Technique {
         key: "finnedXWing",
@@ -140,6 +165,16 @@ const REGISTRY: &[Technique] = &[
         key: "finnedJellyfish",
         weight: 47,
         find: advanced::finned::<4>,
+    },
+    Technique {
+        key: "sueDeCoq",
+        weight: 55,
+        find: advanced::sue,
+    },
+    Technique {
+        key: "fireworks",
+        weight: 57,
+        find: advanced::fireworks,
     },
     Technique {
         key: "brokenWing",
@@ -404,7 +439,10 @@ pub fn advanced_order() -> Vec<&'static str> {
 const ANDROID_COUNT: usize = 14;
 pub fn android_catalog() -> (Vec<&'static str>, Vec<&'static str>) {
     let supported = &REGISTRY[..ANDROID_COUNT];
-    (supported.iter().map(|t| t.key).collect(), by_weight(supported))
+    (
+        supported.iter().map(|t| t.key).collect(),
+        by_weight(supported),
+    )
 }
 
 fn by_weight(registry: &[Technique]) -> Vec<&'static str> {

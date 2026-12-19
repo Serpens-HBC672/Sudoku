@@ -27,7 +27,12 @@ pub(in crate::techniques) fn empty(b: &Board) -> Option<Deduction> {
                             continue;
                         }
                         let victims = p & HOUSE[arm] & !region & common(other);
-                        if let Some(mut s) = step("empty", inside | at(near) | other, bit(d), facts(victims, d)) {
+                        if let Some(mut s) = step(
+                            "empty",
+                            inside | at(near) | other,
+                            bit(d),
+                            facts(victims, d),
+                        ) {
                             s.unit = Some(box_id);
                             s.target = Some(line);
                             return Some(s);
@@ -76,7 +81,10 @@ pub(in crate::techniques) fn finned<const N: u32>(b: &Board) -> Option<Deduction
                             }
                         }
                     }
-                    if body == 0 || fins == 0 || fins & !HOUSE[units(fins.trailing_zeros() as usize)[2]] != 0 {
+                    if body == 0
+                        || fins == 0
+                        || fins & !HOUSE[units(fins.trailing_zeros() as usize)[2]] != 0
+                    {
                         continue;
                     }
                     let mut victims = 0;

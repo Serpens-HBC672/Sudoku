@@ -184,7 +184,8 @@ fn custom_counts_and_advanced_order() {
         assert_eq!(count_solutions(&grid), Ok(1));
     }
     assert_eq!(sudoku_core::custom(16, 1), Err(Error::InvalidMove));
-    assert_eq!(techniques::advanced_order().first(), Some(&"hiddenQuad"));
+    assert_eq!(techniques::android_catalog().1.first(), Some(&"hiddenQuad"));
+    assert_eq!(techniques::advanced_order().first(), Some(&"fireworks"));
     assert_eq!(techniques::advanced_order().last(), Some(&"hiddenSingle"));
     let (_, differences) = sudoku_core::inspect(&Grid::EMPTY).unwrap();
     assert!(!differences.is_empty());

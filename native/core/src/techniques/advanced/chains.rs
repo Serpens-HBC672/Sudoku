@@ -35,7 +35,11 @@ pub(in crate::techniques) fn x_chain(b: &Board) -> Option<Deduction> {
                         if truth != assume || (assume && j != start) {
                             continue;
                         }
-                        let victims = if j == start { at(j) } else { common(at(start) | at(j)) & p };
+                        let victims = if j == start {
+                            at(j)
+                        } else {
+                            common(at(start) | at(j)) & p
+                        };
                         if victims == 0 || node == root {
                             continue;
                         }
@@ -52,7 +56,13 @@ pub(in crate::techniques) fn x_chain(b: &Board) -> Option<Deduction> {
                         } else {
                             step("chain", 0, bit(d), facts(victims, d))?
                         };
-                        s.kind = Some(if j != start { "open" } else if assume { "weakLoop" } else { "strongLoop" });
+                        s.kind = Some(if j != start {
+                            "open"
+                        } else if assume {
+                            "weakLoop"
+                        } else {
+                            "strongLoop"
+                        });
                         s.pattern = path;
                         return Some(s);
                     }
@@ -66,7 +76,9 @@ pub(in crate::techniques) fn x_chain(b: &Board) -> Option<Deduction> {
 // Assuming the first z false forces the other digit in that cell.
 // Each hop excludes that digit from the next bivalue cell.
 pub(in crate::techniques) fn xy_chain(b: &Board) -> Option<Deduction> {
-    let bi = (0..81).filter(|&i| b.masks[i].count_ones() == 2).fold(0, |s,i| s | at(i));
+    let bi = (0..81)
+        .filter(|&i| b.masks[i].count_ones() == 2)
+        .fold(0, |s, i| s | at(i));
     for start in members(bi) {
         for z in digits(b.masks[start]) {
             let other = b.masks[start] ^ bit(z);
@@ -96,7 +108,8 @@ pub(in crate::techniques) fn xy_chain(b: &Board) -> Option<Deduction> {
                         if closed {
                             // Every weak link in a continuous loop is exact.
                             for (edge, &d) in chain.windows(2).zip(&labels[1..]) {
-                                let v = common(at(edge[0]) | at(edge[1])) & !cells & places(b, bit(d));
+                                let v =
+                                    common(at(edge[0]) | at(edge[1])) & !cells & places(b, bit(d));
                                 for f in facts(v, d) {
                                     if !out.contains(&f) {
                                         out.push(f);
@@ -104,7 +117,12 @@ pub(in crate::techniques) fn xy_chain(b: &Board) -> Option<Deduction> {
                                 }
                             }
                         }
-                        if let Some(mut s) = step(if closed { "continuous" } else { "open" }, cells, bit(z), out) {
+                        if let Some(mut s) = step(
+                            if closed { "continuous" } else { "open" },
+                            cells,
+                            bit(z),
+                            out,
+                        ) {
                             s.pattern = chain;
                             s.digits = labels;
                             s.digits.push(z);
@@ -137,7 +155,14 @@ pub(in crate::techniques) fn broken(b: &Board) -> Option<Deduction> {
 
 // With all other candidates of the chosen houses (guardians) false,
 // each edge is a conjugate pair. An odd cycle cannot alternate.
-fn guardian_cycle(p: u128, d: u8, path: &mut Vec<usize>, guards: u128, targets: u128, budget: &mut usize) -> Option<Deduction> {
+fn guardian_cycle(
+    p: u128,
+    d: u8,
+    path: &mut Vec<usize>,
+    guards: u128,
+    targets: u128,
+    budget: &mut usize,
+) -> Option<Deduction> {
     let end = *path.last()?;
     for u in units(end) {
         let others = (HOUSE[u] & p) ^ at(end);

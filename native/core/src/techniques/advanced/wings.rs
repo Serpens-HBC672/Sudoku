@@ -1,11 +1,13 @@
 use super::*;
 
 fn twins(b: &Board) -> impl Iterator<Item = (usize, usize, u16)> + '_ {
-    (0..81).filter(|&i| b.masks[i].count_ones() == 2).flat_map(move |i| {
-        (i + 1..81)
-            .filter(move |&j| b.masks[i] == b.masks[j] && PEER[i] & at(j) == 0)
-            .map(move |j| (i, j, b.masks[i]))
-    })
+    (0..81)
+        .filter(|&i| b.masks[i].count_ones() == 2)
+        .flat_map(move |i| {
+            (i + 1..81)
+                .filter(move |&j| b.masks[i] == b.masks[j] && PEER[i] & at(j) == 0)
+                .map(move |j| (i, j, b.masks[i]))
+        })
 }
 
 pub(in crate::techniques) fn w_wing(b: &Board) -> Option<Deduction> {
@@ -20,12 +22,19 @@ pub(in crate::techniques) fn w_wing(b: &Board) -> Option<Deduction> {
             let p = places(b, bit(d));
             for (u, &house) in HOUSE.iter().enumerate() {
                 let bridge = house & p;
-                if house & ends != 0 || bridge & !(PEER[a] | PEER[c]) != 0
-                    || bridge & !PEER[a] == 0 || bridge & !PEER[c] == 0 {
+                if house & ends != 0
+                    || bridge & !(PEER[a] | PEER[c]) != 0
+                    || bridge & !PEER[a] == 0
+                    || bridge & !PEER[c] == 0
+                {
                     continue;
                 }
                 // Any placement in this house forces one end to be z.
-                let kind = if bridge.count_ones() == 2 { "w" } else { "grouped" };
+                let kind = if bridge.count_ones() == 2 {
+                    "w"
+                } else {
+                    "grouped"
+                };
                 let mut s = step(kind, ends | bridge, pair, facts(victims, z))?;
                 s.unit = Some(u);
                 s.pattern = vec![a, c];
@@ -44,15 +53,21 @@ pub(in crate::techniques) fn eri(b: &Board) -> Option<Deduction> {
         let ends = at(a) | at(c);
         for (u, &region) in HOUSE.iter().enumerate().skip(18) {
             let arms = region & places(b, pair);
-            if digits(pair).any(|d| region & places(b, bit(d)) == 0) || region & ends != 0 || arms & !(PEER[a] | PEER[c]) != 0
-                || arms & PEER[a] & PEER[c] == 0 || arms & !PEER[a] == 0 || arms & !PEER[c] == 0 {
+            if digits(pair).any(|d| region & places(b, bit(d)) == 0)
+                || region & ends != 0
+                || arms & !(PEER[a] | PEER[c]) != 0
+                || arms & PEER[a] & PEER[c] == 0
+                || arms & !PEER[a] == 0
+                || arms & !PEER[c] == 0
+            {
                 continue;
             }
             let mut out = vec![];
             for d in digits(pair) {
                 let p = places(b, bit(d));
                 let local = p & region;
-                let targets = common(ends) | common(at(a) | (local & !PEER[c]))
+                let targets = common(ends)
+                    | common(at(a) | (local & !PEER[c]))
                     | common(at(c) | (local & !PEER[a]));
                 out.extend(facts(targets & p & !ends, d));
             }
@@ -82,7 +97,8 @@ fn hinge(b: &Board, size: u32, ring: bool) -> Option<Deduction> {
         if mask.count_ones() != size {
             continue;
         }
-        let wings = members(PEER[pivot]).filter(|&i| b.masks[i].count_ones() == 2)
+        let wings = members(PEER[pivot])
+            .filter(|&i| b.masks[i].count_ones() == 2)
             .fold(0, |s, i| s | at(i));
         for a in members(wings) {
             for c in members(wings & !PEER[a]).filter(|&c| c > a) {
@@ -100,7 +116,9 @@ fn hinge(b: &Board, size: u32, ring: bool) -> Option<Deduction> {
                     }
                 } else {
                     let need = if size == 2 { at(a) | at(c) } else { pattern };
-                    if let Some(mut s) = step("wing", pattern, pair, facts(p & common(need) & !pattern, d)) {
+                    if let Some(mut s) =
+                        step("wing", pattern, pair, facts(p & common(need) & !pattern, d))
+                    {
                         s.pattern = vec![pivot, a, c];
                         return Some(s);
                     }
@@ -116,8 +134,11 @@ fn close_ring(b: &Board, trio: [usize; 3], mask: u16, z: u8, p: u128) -> Option<
     let shape = at(pivot) | at(a) | at(c);
     for (u, &house) in HOUSE.iter().enumerate() {
         let bridge = p & house;
-        if house & shape != 0 || bridge & !(PEER[a] | PEER[c]) != 0
-            || bridge & !PEER[a] == 0 || bridge & !PEER[c] == 0 {
+        if house & shape != 0
+            || bridge & !(PEER[a] | PEER[c]) != 0
+            || bridge & !PEER[a] == 0
+            || bridge & !PEER[c] == 0
+        {
             continue;
         }
         // The bridge forbids both wings being z, so all three digits
@@ -156,8 +177,9 @@ pub(in crate::techniques) fn wxyz(b: &Board) -> Option<Deduction> {
         if !(2..=4).contains(&mask.count_ones()) {
             continue;
         }
-        let mut rest = members(PEER[i]).filter(|&j| b.masks[j].count_ones() >= 2
-            && (b.masks[j] | mask).count_ones() <= 4).fold(0, |s, j| s | at(j));
+        let mut rest = members(PEER[i])
+            .filter(|&j| b.masks[j].count_ones() >= 2 && (b.masks[j] | mask).count_ones() <= 4)
+            .fold(0, |s, j| s | at(j));
         while rest != 0 {
             let a = rest.trailing_zeros() as usize;
             rest &= rest - 1;
@@ -173,7 +195,8 @@ pub(in crate::techniques) fn wxyz(b: &Board) -> Option<Deduction> {
                     }
                     let group = at(i) | at(a) | at(c) | at(e);
                     let mut free = digits(all).filter_map(|d| {
-                        let loc = members(group).filter(|&j| b.masks[j] & bit(d) != 0)
+                        let loc = members(group)
+                            .filter(|&j| b.masks[j] & bit(d) != 0)
                             .fold(0, |s, j| s | at(j));
                         let restricted = members(loc).all(|j| loc & !(PEER[j] | at(j)) == 0);
                         (!restricted).then_some((d, loc))
