@@ -74,13 +74,12 @@ enum Command {
 fn execute(command: Command) -> Result<Value, Error> {
     let board = match command {
         Command::Catalog => {
-            return Ok(
-                json!({"keys":techniques::keys().collect::<Vec<_>>(),"advanced":techniques::advanced_order()}),
-            )
+            let (keys, advanced) = techniques::android_catalog();
+            return Ok(json!({"keys":keys,"advanced":advanced}));
         }
         Command::Custom { clues, seed } => Board::new(sudoku_core::custom(clues, seed)?),
         Command::Assess { grid } => {
-            return match techniques::evaluate(Grid::parse(&grid)?)? {
+            return match techniques::evaluate_android(Grid::parse(&grid)?)? {
                 techniques::Evaluation::Rated(report) => Ok(json!({"assessment":report})),
                 techniques::Evaluation::Multiple(differences) => {
                     Ok(json!({"error":"multiple","differences":differences}))

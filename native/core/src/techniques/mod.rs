@@ -1,4 +1,5 @@
 //! Read-only finders share a registry. Only the dispatcher can commit a deduction.
+mod advanced;
 mod combinations;
 mod fish;
 mod gsp;
@@ -89,6 +90,71 @@ const REGISTRY: &[Technique] = &[
         key: "twoStringKite",
         weight: 40,
         find: links::kite,
+    },
+    Technique {
+        key: "emptyRectangle",
+        weight: 40,
+        find: advanced::empty,
+    },
+    Technique {
+        key: "eriPair",
+        weight: 43,
+        find: advanced::eri,
+    },
+    Technique {
+        key: "wWing",
+        weight: 44,
+        find: advanced::w_wing,
+    },
+    Technique {
+        key: "xyWing",
+        weight: 42,
+        find: advanced::xy,
+    },
+    Technique {
+        key: "xyzWing",
+        weight: 43,
+        find: advanced::xyz,
+    },
+    Technique {
+        key: "xyzRing",
+        weight: 47,
+        find: advanced::xyz_ring,
+    },
+    Technique {
+        key: "wxyzWing",
+        weight: 46,
+        find: advanced::wxyz,
+    },
+    Technique {
+        key: "finnedXWing",
+        weight: 43,
+        find: advanced::finned::<2>,
+    },
+    Technique {
+        key: "finnedSwordfish",
+        weight: 45,
+        find: advanced::finned::<3>,
+    },
+    Technique {
+        key: "finnedJellyfish",
+        weight: 47,
+        find: advanced::finned::<4>,
+    },
+    Technique {
+        key: "brokenWing",
+        weight: 53,
+        find: advanced::broken,
+    },
+    Technique {
+        key: "xChain",
+        weight: 50,
+        find: advanced::x_chain,
+    },
+    Technique {
+        key: "xyChain",
+        weight: 52,
+        find: advanced::xy_chain,
     },
 ];
 
@@ -330,7 +396,19 @@ fn reconcile_entries(
 }
 
 pub fn advanced_order() -> Vec<&'static str> {
-    let mut chain = REGISTRY.iter().collect::<Vec<_>>();
+    by_weight(REGISTRY)
+}
+
+// Until Kotlin has labels and explanations, keep the Android contract
+// stable while Rust callers can use the complete registry.
+const ANDROID_COUNT: usize = 14;
+pub fn android_catalog() -> (Vec<&'static str>, Vec<&'static str>) {
+    let supported = &REGISTRY[..ANDROID_COUNT];
+    (supported.iter().map(|t| t.key).collect(), by_weight(supported))
+}
+
+fn by_weight(registry: &[Technique]) -> Vec<&'static str> {
+    let mut chain = registry.iter().collect::<Vec<_>>();
     chain.sort_by_key(|t| std::cmp::Reverse(t.weight));
     chain.into_iter().map(|t| t.key).collect()
 }
@@ -360,6 +438,14 @@ pub fn assess(grid: Grid) -> Result<Assessment, Error> {
 /// Always start from original clues, independent of hint preferences.
 /// Weights are tenths of a point. An incomplete trace is not a final rating.
 pub fn evaluate(grid: Grid) -> Result<Evaluation, Error> {
+    evaluate_with(grid, REGISTRY)
+}
+
+pub fn evaluate_android(grid: Grid) -> Result<Evaluation, Error> {
+    evaluate_with(grid, &REGISTRY[..ANDROID_COUNT])
+}
+
+fn evaluate_with(grid: Grid, registry: &[Technique]) -> Result<Evaluation, Error> {
     let (result, differences) = crate::inspect(&grid)?;
     let answer = match result {
         Check::Unique(solution) => solution,
@@ -369,7 +455,7 @@ pub fn evaluate(grid: Grid) -> Result<Evaluation, Error> {
     let mut board = Board::new(grid);
     let mut report = Assessment::default();
     while board.grid != answer {
-        let Some((tech, step)) = REGISTRY
+        let Some((tech, step)) = registry
             .iter()
             .find_map(|t| (t.find)(&board).map(|s| (t, s)))
         else {
