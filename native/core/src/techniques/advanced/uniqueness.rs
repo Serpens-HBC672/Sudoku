@@ -4,7 +4,8 @@ use super::*;
 use crate::board::ALL;
 
 fn escapes(b: &Board, group: u128, base: u16) -> Option<Deduction> {
-    let roofs = members(group).filter(|&i| b.masks[i] & !base != 0)
+    let roofs = members(group)
+        .filter(|&i| b.masks[i] & !base != 0)
         .fold(0, |s, i| s | at(i));
     if roofs == 0 {
         return None;
@@ -14,7 +15,12 @@ fn escapes(b: &Board, group: u128, base: u16) -> Option<Deduction> {
     }
     let extra = union(b, roofs) & !base;
     if extra.count_ones() == 1 {
-        return step("type2", group, base, remove(b, common(roofs) & !group, extra));
+        return step(
+            "type2",
+            group,
+            base,
+            remove(b, common(roofs) & !group, extra),
+        );
     }
     // The extra digits collectively occupy at least one slot in a
     // shared house. Treat them as one virtual cell in a naked subset.
@@ -87,7 +93,7 @@ pub(in crate::techniques) fn extended(b: &Board) -> Option<Deduction> {
             for c in a + 1..9 {
                 let mut eligible = 0;
                 for i in 0..9 {
-                    let shared = b.masks[axis.cell(a,i)] & b.masks[axis.cell(c,i)];
+                    let shared = b.masks[axis.cell(a, i)] & b.masks[axis.cell(c, i)];
                     if shared.count_ones() >= 2 {
                         eligible |= at(i);
                     }
@@ -100,7 +106,7 @@ pub(in crate::techniques) fn extended(b: &Board) -> Option<Deduction> {
                     let mut group = 0;
                     let mut shared = 0;
                     for i in members(positions) {
-                        let (x,y) = (axis.cell(a,i),axis.cell(c,i));
+                        let (x, y) = (axis.cell(a, i), axis.cell(c, i));
                         group |= at(x) | at(y);
                         shared |= b.masks[x] & b.masks[y];
                     }
@@ -112,19 +118,25 @@ pub(in crate::techniques) fn extended(b: &Board) -> Option<Deduction> {
                         if members(group).any(|i| (b.masks[i] & mask).count_ones() < 2) {
                             continue;
                         }
-                        if a / 3 != c / 3 && (0..3).any(|k| {
-                            let chunk = positions & (7 << (3*k));
-                            let mut block = 0;
-                            for i in members(chunk) {
-                                block |= at(axis.cell(a,i)) | at(axis.cell(c,i));
-                            }
-                            (union(b, block) & mask).count_ones() != chunk.count_ones()
-                        }) {
+                        if a / 3 != c / 3
+                            && (0..3).any(|k| {
+                                let chunk = positions & (7 << (3 * k));
+                                let mut block = 0;
+                                for i in members(chunk) {
+                                    block |= at(axis.cell(a, i)) | at(axis.cell(c, i));
+                                }
+                                (union(b, block) & mask).count_ones() != chunk.count_ones()
+                            })
+                        {
                             continue;
                         }
                         if let Some(mut s) = escapes(b, group, mask) {
-                            s.unit = Some(units(axis.cell(a,0))[usize::from(axis == lines::Axis::Column)]);
-                            s.target = Some(units(axis.cell(c,0))[usize::from(axis == lines::Axis::Column)]);
+                            s.unit = Some(
+                                units(axis.cell(a, 0))[usize::from(axis == lines::Axis::Column)],
+                            );
+                            s.target = Some(
+                                units(axis.cell(c, 0))[usize::from(axis == lines::Axis::Column)],
+                            );
                             return Some(s);
                         }
                     }
@@ -159,7 +171,13 @@ fn cycles(b: &Board, odd: bool) -> Option<Deduction> {
         if pure.count_ones() < 2 || pure == nodes {
             continue;
         }
-        let graph = Cycle { b, nodes, pure, pair, odd };
+        let graph = Cycle {
+            b,
+            nodes,
+            pure,
+            pair,
+            odd,
+        };
         for start in members(pure) {
             if let Some(s) = graph.walk(&mut vec![start], at(start), &mut budget) {
                 return Some(s);
@@ -185,13 +203,19 @@ impl Cycle<'_> {
         *budget = budget.checked_sub(1)?;
         let end = *path.last()?;
         let n = path.len();
-        let edges = if self.odd { PEER[end] } else { HOUSE[units(end)[(n-1)%2]] };
+        let edges = if self.odd {
+            PEER[end]
+        } else {
+            HOUSE[units(end)[(n - 1) % 2]]
+        };
         if n >= 5 && (n % 2 == 1) == self.odd && edges & at(path[0]) != 0 {
             let even = path.iter().step_by(2).fold(0, |s, &i| s | at(i));
-            if self.odd || HOUSE.iter().all(|&h| {
-                let count = (used & h).count_ones();
-                count == 0 || (count == 2 && (even & h).count_ones() == 1)
-            }) {
+            if self.odd
+                || HOUSE.iter().all(|&h| {
+                    let count = (used & h).count_ones();
+                    count == 0 || (count == 2 && (even & h).count_ones() == 1)
+                })
+            {
                 if let Some(mut s) = escapes(self.b, used, self.pair) {
                     s.pattern[..n].copy_from_slice(path);
                     return Some(s);
@@ -202,10 +226,16 @@ impl Cycle<'_> {
             return None;
         }
         for j in members(edges & self.nodes & !used) {
-            if (self.pure & at(j) != 0 && j < path[0]) || ((used | at(j)) & !self.pure).count_ones() > 3 {
+            if (self.pure & at(j) != 0 && j < path[0])
+                || ((used | at(j)) & !self.pure).count_ones() > 3
+            {
                 continue;
             }
-            if !self.odd && units(j).iter().any(|&u| (HOUSE[u] & used).count_ones() >= 2) {
+            if !self.odd
+                && units(j)
+                    .iter()
+                    .any(|&u| (HOUSE[u] & used).count_ones() >= 2)
+            {
                 continue;
             }
             path.push(j);
@@ -248,7 +278,11 @@ pub(in crate::techniques) fn bug(b: &Board) -> Option<Deduction> {
         }
         match mask.count_ones() {
             0 | 1 => return None,
-            2 => if !counts.add(i, mask) { return None; },
+            2 => {
+                if !counts.add(i, mask) {
+                    return None;
+                }
+            }
             n => {
                 extra += n - 2;
                 multi.push(i);
@@ -261,7 +295,13 @@ pub(in crate::techniques) fn bug(b: &Board) -> Option<Deduction> {
     choose_pairs(b, &multi, counts, &mut vec![], &mut 16384)
 }
 
-fn choose_pairs(b: &Board, multi: &[usize], counts: Counts, extras: &mut Vec<Fact>, budget: &mut usize) -> Option<Deduction> {
+fn choose_pairs(
+    b: &Board,
+    multi: &[usize],
+    counts: Counts,
+    extras: &mut Vec<Fact>,
+    budget: &mut usize,
+) -> Option<Deduction> {
     *budget = budget.checked_sub(1)?;
     if let Some((&i, rest)) = multi.split_first() {
         for pair in pairs(b.masks[i]) {
@@ -285,13 +325,18 @@ fn choose_pairs(b: &Board, multi: &[usize], counts: Counts, extras: &mut Vec<Fac
     let mut out = vec![];
     for (cell, &mask) in b.masks.iter().enumerate() {
         for digit in digits(mask) {
-            if extras.iter().all(|f| if cell == f.cell { digit != f.digit }
-                else { digit == f.digit && PEER[cell] & at(f.cell) != 0 }) {
+            if extras.iter().all(|f| {
+                if cell == f.cell {
+                    digit != f.digit
+                } else {
+                    digit == f.digit && PEER[cell] & at(f.cell) != 0
+                }
+            }) {
                 out.push(Fact { cell, digit });
             }
         }
     }
-    let mut s = step("bug+n",0,0,out)?;
+    let mut s = step("bug+n", 0, 0, out)?;
     s.pattern = extras.iter().map(|f| f.cell).collect();
     s.digits = extras.iter().map(|f| f.digit).collect();
     Some(s)

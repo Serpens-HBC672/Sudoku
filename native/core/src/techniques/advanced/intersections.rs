@@ -5,7 +5,8 @@ use crate::board::ALL;
 // both flanks. Equality of union size and cell count then locks all
 // the digits, including those present only in an auxiliary set.
 pub(in crate::techniques) fn sue(b: &Board) -> Option<Deduction> {
-    let open = (0..81).filter(|&i| b.masks[i].count_ones() >= 2)
+    let open = (0..81)
+        .filter(|&i| b.masks[i].count_ones() >= 2)
         .fold(0, |s, i| s | at(i));
     for (u, &region) in HOUSE.iter().enumerate().skip(18) {
         for (v, &line) in HOUSE.iter().enumerate().take(18) {
@@ -19,11 +20,13 @@ pub(in crate::techniques) fn sue(b: &Board) -> Option<Deduction> {
                     continue;
                 }
                 let flank = |zone| {
-                    subsets(zone).filter_map(|s| {
-                        let mask = union(b, s);
-                        (mask.count_ones() > s.count_ones() && (mask & m).count_ones() >= 2)
-                            .then_some((s, mask))
-                    }).collect::<Vec<_>>()
+                    subsets(zone)
+                        .filter_map(|s| {
+                            let mask = union(b, s);
+                            (mask.count_ones() > s.count_ones() && (mask & m).count_ones() >= 2)
+                                .then_some((s, mask))
+                        })
+                        .collect::<Vec<_>>()
                 };
                 let side = flank(region & open & !line);
                 for (a, x) in flank(line & open & !region) {
@@ -68,7 +71,7 @@ fn supports(p: u128, stem: usize) -> Vec<u128> {
 pub(in crate::techniques) fn fireworks(b: &Board) -> Option<Deduction> {
     let open = places(b, ALL);
     for stem in members(open) {
-        let [r,c,region] = units(stem);
+        let [r, c, region] = units(stem);
         let row = HOUSE[r] & !HOUSE[region];
         let col = HOUSE[c] & !HOUSE[region];
         for mask in subsets(b.masks[stem].into()).filter(|m| (2..=3).contains(&m.count_ones())) {
@@ -79,7 +82,7 @@ pub(in crate::techniques) fn fireworks(b: &Board) -> Option<Deduction> {
             }
             let group = at(stem) | (p & (row | col));
             if mask.count_ones() == 3 {
-                if let Some(s) = step("triple", group, mask, remove(b,group,!mask)) {
+                if let Some(s) = step("triple", group, mask, remove(b, group, !mask)) {
                     return Some(s);
                 }
                 continue;
@@ -87,10 +90,10 @@ pub(in crate::techniques) fn fireworks(b: &Board) -> Option<Deduction> {
             // Dual fireworks: intersect the exclusions of every
             // compatible pair of row/column placements.
             let mut ds = digits(mask);
-            let (d,e) = (ds.next()?,ds.next()?);
-            let (x,y) = (places(b,bit(d)), places(b,bit(e)));
-            let (left,right) = (supports(x,stem), supports(y,stem));
-            let (mut vx, mut vy) = (x,y);
+            let (d, e) = (ds.next()?, ds.next()?);
+            let (x, y) = (places(b, bit(d)), places(b, bit(e)));
+            let (left, right) = (supports(x, stem), supports(y, stem));
+            let (mut vx, mut vy) = (x, y);
             let mut possible = false;
             for &a in &left {
                 for &z in &right {
@@ -98,13 +101,13 @@ pub(in crate::techniques) fn fireworks(b: &Board) -> Option<Deduction> {
                         continue;
                     }
                     possible = true;
-                    vx &= members(a).fold(z, |s,i| s | PEER[i]);
-                    vy &= members(z).fold(a, |s,i| s | PEER[i]);
+                    vx &= members(a).fold(z, |s, i| s | PEER[i]);
+                    vy &= members(z).fold(a, |s, i| s | PEER[i]);
                 }
             }
             if possible {
-                let mut out = facts(vx,d);
-                out.extend(facts(vy,e));
+                let mut out = facts(vx, d);
+                out.extend(facts(vy, e));
                 if let Some(mut s) = step("dual", group, mask, out) {
                     s.unit = Some(r);
                     s.target = Some(c);

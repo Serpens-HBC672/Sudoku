@@ -4,6 +4,8 @@ use super::*;
 mod chains;
 mod geometry;
 mod intersections;
+#[cfg(test)]
+mod tests;
 mod uniqueness;
 mod wings;
 

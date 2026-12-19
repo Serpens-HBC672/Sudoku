@@ -297,3 +297,40 @@ fn interactive_corrections_only_touch_the_next_deduction() {
     assert_eq!(list[1].0.technique, "twoStringKite");
     assert_eq!(list[1].1.grid().values()[80], 3);
 }
+
+#[test]
+fn advanced_finders_preserve_all_reference_answers() {
+    let keys = order();
+    assert_eq!(keys.len(), 34);
+    assert_eq!(techniques::android_catalog().0, keys[..14]);
+    let mut hits = 0;
+    for (grid, answer) in corpus() {
+        let b = Board::new(grid);
+        let steps = techniques::suggest(&b, &keys[14..]).unwrap();
+        for (finding, next) in &steps {
+            hits += 1;
+            let s = &finding.step;
+            assert!(!s.pattern.is_empty());
+            if let Some(f) = s.fill {
+                assert_eq!(answer.values()[f.cell], f.digit);
+            }
+            for f in &s.eliminations {
+                assert_ne!(answer.values()[f.cell], f.digit);
+                assert_eq!(next.masks()[f.cell] & (1 << (f.digit - 1)), 0);
+            }
+            for (i, &mask) in next.masks().iter().enumerate() {
+                if next.grid().values()[i] == 0 {
+                    assert_ne!(mask & (1 << (answer.values()[i] - 1)), 0);
+                }
+            }
+        }
+        if steps.len() >= 2 {
+            let last = steps.last().unwrap().0.technique;
+            let reverse = [last.to_owned(), steps[0].0.technique.to_owned()];
+            let first = techniques::search(&b, &reverse, false).unwrap();
+            assert_eq!(first.len(), 1);
+            assert_eq!(first[0].0.technique, last);
+        }
+    }
+    assert!(hits > 0);
+}
