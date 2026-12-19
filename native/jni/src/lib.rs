@@ -14,6 +14,8 @@ struct Position {
     givens: String,
     grid: String,
     excluded: Vec<u16>,
+    #[serde(default)]
+    manual: Vec<u16>,
 }
 impl Position {
     fn board(&self) -> Result<Board, Error> {
@@ -21,7 +23,8 @@ impl Position {
             Grid::parse(&self.givens)?,
             Grid::parse(&self.grid)?,
             &self.excluded,
-        )
+        )?
+        .with_manual(&self.manual)
     }
 }
 
@@ -77,7 +80,12 @@ fn execute(command: Command) -> Result<Value, Error> {
         }
         Command::Custom { clues, seed } => Board::new(sudoku_core::custom(clues, seed)?),
         Command::Assess { grid } => {
-            return Ok(json!({"assessment":techniques::assess(Grid::parse(&grid)?)?}))
+            return match techniques::evaluate(Grid::parse(&grid)?)? {
+                techniques::Evaluation::Rated(report) => Ok(json!({"assessment":report})),
+                techniques::Evaluation::Multiple(differences) => {
+                    Ok(json!({"error":"multiple","differences":differences}))
+                }
+            };
         }
         Command::Generate { level, seed } => Board::new(generate(level, seed)?),
         Command::Load { grid, draft } => {
@@ -113,7 +121,7 @@ fn execute(command: Command) -> Result<Value, Error> {
             order,
             all,
         } => {
-            let suggestions = techniques::search(&position.board()?, &order, all)?
+            let suggestions = techniques::hint(&position.board()?, &order, all)?
                 .into_iter()
                 .map(|(finding, next)| json!({"finding":finding,"after":next.snapshot()}))
                 .collect::<Vec<_>>();

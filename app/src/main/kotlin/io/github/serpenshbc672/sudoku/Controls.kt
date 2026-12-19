@@ -1,5 +1,6 @@
 package io.github.serpenshbc672.sudoku
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,9 +23,19 @@ import androidx.compose.ui.unit.sp
 fun Controls(game: GameViewModel, onBounds: (Rect) -> Unit) {
     val board = game.board ?: return
     val selected = game.selected
-    val editing = !game.working && !game.auto && game.solution == null
+    val lobby = game.lobby && !game.creating
+    val editing = !lobby && !game.working && !game.auto && game.solution == null
     val canType = editing && selected != null && board.givens[selected] == '0'
     MessagePanel(game)
+    if (lobby) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action(stringResource(R.string.hint), Modifier.weight(1f), false) {}
+            Action(stringResource(R.string.view_answer), Modifier.weight(1f), false) {}
+        }
+        NumberPad(game, false)
+        Action(stringResource(R.string.clear_cell), Modifier.fillMaxWidth(), false) {}
+        return
+    }
     if (!game.creating && game.solution == null) TimerRow(game)
     Actions(game, editing)
     if (!game.auto && game.solution == null) {
@@ -47,7 +58,11 @@ private fun TimerRow(game: GameViewModel) {
             )
         }
         if (!game.timing && game.board?.complete == false) {
-            TextButton(game::startTimer, enabled = !game.working && !game.auto) {
+            TextButton(
+                game::startTimer,
+                enabled = !game.working && !game.auto,
+                colors = textActionColors(),
+            ) {
                 Text(
                     if (game.seconds == 0L) stringResource(R.string.start)
                     else stringResource(R.string.resume_clock)
@@ -85,6 +100,7 @@ private fun NumberPad(game: GameViewModel, canType: Boolean) {
                     Text(
                         "$digit",
                         fontSize = 22.sp,
+                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = if (canType) colors.primary else colors.onSurfaceVariant,
                     )
@@ -142,13 +158,15 @@ private fun Actions(game: GameViewModel, editing: Boolean) {
                 val label =
                     when {
                         game.pending == null -> stringResource(R.string.hint)
-                        game.pending!!.finding.fill != null -> stringResource(R.string.reveal)
+                        game.pending?.finding?.technique == "fix" ->
+                            stringResource(R.string.fix_apply)
+                        game.pending?.finding?.fill != null -> stringResource(R.string.reveal)
                         else -> stringResource(R.string.apply_removals)
                     }
                 Action(
                     label,
                     Modifier.weight(1f),
-                    editing && !board.complete,
+                    editing && !board.complete && game.choices.isEmpty(),
                     primary = true,
                     game::hint,
                 )
@@ -206,19 +224,22 @@ private fun Toolbar(game: GameViewModel, editing: Boolean) {
                     history.now.grid != history.now.givens ||
                         history.now.excluded.any { it != 0 } ||
                         history.now.manual.isNotEmpty()
-                TextButton(game::assess, enabled = editing) { Text(stringResource(R.string.rate)) }
+                TextButton(game::assess, enabled = editing, colors = textActionColors()) {
+                    Text(stringResource(R.string.rate))
+                }
                 ToolIcon(Glyph.Reset, editing && changed) { confirm = true }
             }
             val selected = game.selected
-            ToolIcon(
-                Glyph.Clear,
+            val clearable =
                 editing &&
                     selected != null &&
                     history.now.givens[selected] == '0' &&
-                    history.now.grid[selected] != '0',
-            ) {
-                game.input(0)
-            }
+                    history.now.grid[selected] != '0'
+            if (game.creating) {
+                TextButton({ game.input(0) }, enabled = clearable, colors = textActionColors()) {
+                    Text(stringResource(R.string.clear_cell))
+                }
+            } else ToolIcon(Glyph.Clear, clearable) { game.input(0) }
         }
     }
     if (confirm)
@@ -243,10 +264,15 @@ fun Action(
         enabled = enabled,
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = if (primary && enabled) colors.primary else colors.surface,
+        color =
+            if (primary && enabled) colors.primary
+            else if (enabled) colors.surface else colors.background,
+        border =
+            if (primary && enabled) null
+            else BorderStroke(1.dp, if (enabled) colors.outline else colors.outlineVariant),
         contentColor =
             when {
-                !enabled -> colors.onSurfaceVariant.copy(alpha = .48f)
+                !enabled -> colors.onSurfaceVariant
                 primary -> colors.onPrimary
                 else -> colors.onSurface
             },
@@ -301,8 +327,8 @@ private fun StringPanel(game: GameViewModel, onBounds: (Rect) -> Unit) {
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (game.creating) {
+        if (game.creating) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action(
                     stringResource(R.string.to_grid),
                     Modifier.weight(1f),
@@ -320,13 +346,15 @@ private fun StringPanel(game: GameViewModel, onBounds: (Rect) -> Unit) {
                     game.exportDraft()
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (copied) Text(stringResource(R.string.copied))
+            Spacer(Modifier.weight(1f))
             ToolIcon(Glyph.Copy, text.isNotBlank()) {
                 clipboard.setText(AnnotatedString(text))
                 copied = true
             }
             if (game.creating) ToolIcon(Glyph.Close, input.isNotEmpty()) { game.editText("") }
-            if (!game.creating && copied) Text(stringResource(R.string.copied))
         }
-        if (game.creating && copied) Text(stringResource(R.string.copied))
     }
 }

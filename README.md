@@ -4,13 +4,12 @@
 
 应用使用 Kotlin 和 Jetpack Compose，计算由 Rust 通过 JNI 提供。支持 Android 7.0 及以上的 arm64-v8a、x86_64 设备，运行时可离线使用。
 
-当前 `main` 已支持到隐式四数组，共 10 种技巧。启动时显示空棋盘，点「生成新题」或「继续上局」进入题目。点「开始挑战」才会计时。测试最新改动请下载 [主分支构建](https://github.com/Serpens-HBC672/Sudoku/actions/workflows/android-native.yml?query=branch%3Amain) 中的 `Sudoku-Android-Preview`。
+当前 `main` 已迁移 14 种技巧，按归档版顺序推进到摩天楼和双线风筝。启动时显示空盘。点预设难度并确认「应用」就会生成新题，也可用「自定义」指定 17 到 45 个已知数。点「开始挑战」才计时。「继续上局」暂时停用。
 
 ## 真机测试
 
-[下载 v4.0.0-alpha.1 独立测试 APK](https://github.com/Serpens-HBC672/Sudoku/releases/download/v4.0.0-alpha.1/Sudoku-v4.0.0-alpha.1-android-test.apk) · [查看全部安装包、校验值和版本说明](https://github.com/Serpens-HBC672/Sudoku/releases/tag/v4.0.0-alpha.1)
-
-建议先装 `-test.apk`，与旧版并排对照。原签名的 `-android.apk` 会更新同包名旧版，**网页存档尚未迁移，覆盖前请导出重要题面**。此预发布版已有五种基础技巧，自动推理停止不代表题目无解。
+- 验证最新代码，请下载 [主分支构建](https://github.com/Serpens-HBC672/Sudoku/actions/workflows/android-native.yml?query=branch%3Amain) 的 `Sudoku-Android-Preview`，登录 GitHub 后解压安装 `-android-test.apk`。它可与正式包并排使用，测试签名可能随构建变化。
+- [v4.0.0-alpha.2 的安装包、校验值与说明](https://github.com/Serpens-HBC672/Sudoku/releases/tag/v4.0.0-alpha.2) 对应此前的预发布版本，不包含本轮迁移。原签名的 `-android.apk` 会更新同包名的 3.x 或 4.x 正式签名版。**网页存档尚未迁移，覆盖前请导出重要题面。** 已安装独立「数独·经典」的设备可以继续并排对照，详见[安装说明](NATIVE.md#真机并排对照)。
 
 反馈时请附 Android 版本、设备型号、安装包名称、81 位题面和复现步骤。若涉及候选数，请写明修改过哪些格子。
 

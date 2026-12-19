@@ -40,6 +40,9 @@ data class Timeline(
         if (future.isEmpty()) this else Timeline(future.last(), past + now, future.dropLast(1))
 }
 
+const val MIN_STEP_MS = 500
+const val MAX_STEP_MS = 10000
+
 @Serializable
 data class SavedSession(
     val play: Position,
@@ -54,7 +57,7 @@ data class SavedSession(
     val custom: Int? = null,
     val bindings: Map<String, String> = emptyMap(),
     val rememberKeys: Boolean = false,
-    val rememberTheme: Boolean = theme != ThemeChoice.System,
+    val intervalMs: Int = 3000,
 )
 
 internal fun launchMode(choice: ThemeChoice) =

@@ -16,6 +16,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 
+private val sessionJson = Json { ignoreUnknownKeys = true }
 private val emptyGrid = "0".repeat(81)
 
 /** UI state is confined to Main. A cancelled request cannot publish a stale snapshot. */
@@ -24,7 +25,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Read the saved appearance before the very first composition.
     private var initial =
         store.getString("session", null)?.let {
-            runCatching { Json.decodeFromString<SavedSession>(it) }.getOrNull()
+            runCatching { sessionJson.decodeFromString<SavedSession>(it) }.getOrNull()
         }
     private val engine: SudokuEngine = NativeEngine
     var working by mutableStateOf(false)
@@ -36,38 +37,32 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var lastStep by mutableStateOf<Finding?>(null)
         private set
 
-    var assessment by mutableStateOf<Assessment?>(null)
-        private set
-
-    var differences by mutableStateOf<List<Int>>(emptyList())
-        private set
-
-    var durationMs by mutableStateOf<Long?>(null)
-        private set
+    private var playFeedback by mutableStateOf(Feedback())
+    private var editorFeedback by mutableStateOf(Feedback())
+    internal var feedback: Feedback
+        get() = if (creating) editorFeedback else playFeedback
+        private set(value) {
+            if (creating) editorFeedback = value else playFeedback = value
+        }
 
     var advanced by mutableStateOf(false)
         private set
 
-    var interval by mutableIntStateOf(3000)
+    var interval by
+        mutableIntStateOf((initial?.intervalMs ?: 3000).coerceIn(MIN_STEP_MS, MAX_STEP_MS))
         private set
 
     var monitor by mutableStateOf(false)
         private set
 
-    var rememberTheme by mutableStateOf(initial?.rememberTheme ?: false)
-        private set
-
     var rememberKeys by mutableStateOf(initial?.rememberKeys ?: false)
         private set
 
-    var bindings by mutableStateOf(initial?.bindings.orEmpty())
+    var bindings by mutableStateOf(initial?.takeIf { it.rememberKeys }?.bindings ?: defaultBindings)
         private set
 
     var keyboardEditing = false
     var custom by mutableStateOf<Int?>(null)
-        private set
-
-    var nextClues by mutableStateOf<Int?>(null)
         private set
 
     private var advancedOrder = emptyList<String>()
@@ -86,30 +81,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var lobby by mutableStateOf(true)
         private set
 
-    val canResume
+    // Keep the stored position intact. Resume is intentionally unavailable
+    // until restoring the puzzle and the whole play session is supported.
+    val hasPreviousGame
         get() = play?.now?.givens?.any { it != '0' } == true
 
     val board
         get() = timeline?.now
 
-    var nextLevel by mutableStateOf(Level.Medium)
+    val givenCount
+        get() =
+            if (creating) board?.grid?.count { it != '0' } ?: 0
+            else if (lobby) 0 else board?.givens?.count { it != '0' } ?: 0
+
+    var draftEdited by mutableStateOf(false)
         private set
-
-    fun selectClues(value: Int) {
-        nextClues = value.coerceIn(17, 45)
-    }
-
-    fun selectLevel(value: Level) {
-        nextClues = null
-        nextLevel = value
-    }
-
-    fun resumeGame() {
-        if (canResume && !busy) {
-            message = null
-            lobby = false
-        }
-    }
 
     var draftText by mutableStateOf("")
         private set
@@ -121,6 +107,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun exportDraft() {
         if (!creating || busy || draft?.now?.grid == emptyGrid) return
         draftText = draft!!.now.grid.chunked(9).joinToString("\n")
+        feedback = Feedback(R.string.draft_exported)
     }
 
     private var draftSelection: Int? = null
@@ -145,9 +132,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var validated by mutableStateOf(false)
-        private set
-
-    var message by mutableStateOf<Int?>(null)
         private set
 
     var busy by mutableStateOf(false)
@@ -183,7 +167,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var candidates by mutableStateOf(false)
         private set
 
-    var theme by mutableStateOf(initial?.theme ?: ThemeChoice.System)
+    var theme by
+        mutableStateOf(
+            ThemeChoice.entries.find { it.name == store.getString("appearance", null) }
+                ?: initial?.theme
+                ?: ThemeChoice.System
+        )
         private set
 
     var listHints by mutableStateOf(false)
@@ -214,11 +203,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 } catch (e: EngineError) {
                     auto = false
-                    differences = e.differences
-                    message = engineMessage(e.code)
+                    feedback = Feedback.error(e)
                 } catch (e: LinkageError) {
                     auto = false
-                    message = R.string.library_error
+                    feedback = Feedback(R.string.library_error, Tone.Error)
                 } finally {
                     progress.cancel()
                     if (isActive) {
@@ -242,18 +230,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val restored =
             withContext(Dispatchers.Default) {
                 try {
-                    saved?.let { engine.restore(it.play) to engine.restore(it.draft) }
+                    saved?.let {
+                        // Older snapshots stored manual marks outside Position.
+                        val play = it.play
+                        engine.restore(
+                            if (play.manual.isEmpty()) play.copy(manual = it.manual) else play
+                        ) to engine.restore(it.draft)
+                    }
                 } catch (_: EngineError) {
                     null
                 }
             }
         if (saved != null && restored != null) {
-            play = Timeline(restored.first.withManual(saved.manual))
+            play = Timeline(restored.first)
             custom = saved.custom
-            nextClues = custom
             draft = Timeline(restored.second)
             level = saved.level
-            nextLevel = saved.level ?: Level.Medium
+            draftEdited = restored.second.grid != emptyGrid
             elapsed = saved.seconds * 1000
             accumulated = elapsed
             candidates = saved.candidates
@@ -277,14 +270,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 level,
                 seconds,
                 candidates,
-                if (rememberTheme) theme else ThemeChoice.System,
+                theme,
                 order,
                 listHints,
-                playState.manual,
-                custom,
-                if (rememberKeys) bindings else emptyMap(),
-                rememberKeys,
-                rememberTheme,
+                custom = custom,
+                bindings = if (rememberKeys) bindings else emptyMap(),
+                rememberKeys = rememberKeys,
+                intervalMs = interval,
             )
         store.edit { putString("session", Json.encodeToString(state)) }
     }
@@ -293,21 +285,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         runningSince?.let { elapsed = accumulated + (SystemClock.elapsedRealtime() - it) }
     }
 
-    private fun dismissPreview() {
-        differences = emptyList()
-        assessment = null
-        durationMs = null
+    private fun dismissPreview(clearFeedback: Boolean = true) {
+        if (clearFeedback) feedback = Feedback()
         lastStep = null
         pending = null
         choices = emptyList()
         solution = null
-        message = null
     }
 
     fun navigate(to: Screen) {
         if (to == screen || board == null) return
+        if (screen == Screen.Settings) save()
         stopAuto()
-        dismissPreview()
+        dismissPreview(clearFeedback = false)
         if (creating) draftSelection = selected
         if (screen == Screen.Play) playSelection = selected
         screen = to
@@ -319,6 +309,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         dismissPreview()
         if (creating) {
             draft = value
+            draftEdited = true
             validated = false
         } else {
             play = value
@@ -342,11 +333,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         selected = null
         auto = false
         update(Timeline(game))
+        if (difficulty == null && clues == null) feedback = Feedback(R.string.guide_challenge)
     }
 
-    fun generate() = launchRequest {
-        val difficulty = nextLevel
-        val clues = nextClues
+    // Only commit the difficulty together with a successfully generated board.
+    fun generate(difficulty: Level, clues: Int? = null) = launchRequest {
         val game =
             withContext(Dispatchers.Default) {
                 if (clues == null) engine.generate(difficulty, Random.nextLong())
@@ -357,7 +348,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(cell: Int) {
         if (busy || auto || solution != null || (!creating && lobby)) return
-        if (pending != null || lastStep != null || (!creating && assessment != null))
+        if (
+            pending != null ||
+                lastStep != null ||
+                (!creating && (feedback.report != null || feedback.notice == R.string.stalled))
+        )
             dismissPreview()
         selected = cell
     }
@@ -377,46 +372,49 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return
         val before = history.now
         val mode = if (digit == 0) Tool.Entry else tool
-        val manual = before.manual
-        val bit = if (digit == 0) 0 else 1 shl (digit - 1)
         if (mode != Tool.Entry) {
             if (before.grid[cell] != '0') return
-            val visible =
-                (if (candidates) before.masks[cell] else manual.getOrElse(cell) { 0 }) and bit != 0
+            val visible = before.visibleMask(cell, candidates) and (1 shl (digit - 1)) != 0
             if (visible == (mode == Tool.Pencil)) return
         }
         launchRequest {
             val next =
                 withContext(Dispatchers.Default) {
-                    if (mode == Tool.Entry) engine.enter(before, cell, digit).withManual(manual)
-                    else {
-                        val result =
-                            engine.candidate(before, cell, digit, remove = mode == Tool.Eraser)
-                        val notes =
-                            List(81) { idx ->
-                                val old = manual.getOrElse(idx) { 0 }
-                                if (idx == cell && mode == Tool.Pencil) old or bit else old
-                            }
-                        result.withManual(notes)
-                    }
+                    if (mode == Tool.Entry) engine.enter(before, cell, digit)
+                    else engine.candidate(before, cell, digit, remove = mode == Tool.Eraser)
                 }
-            if (next != before) update(history.push(next))
+            if (next != before) {
+                update(
+                    history.push(
+                        next.copy(
+                            hintCells =
+                                if (mode == Tool.Entry) before.hintCells - cell
+                                else before.hintCells
+                        )
+                    )
+                )
+                if (!creating && mode == Tool.Entry && !next.complete)
+                    feedback =
+                        Feedback(
+                            if (digit == 0) R.string.guide_cleared_cell else R.string.guide_continue
+                        )
+            }
         }
     }
 
-    // A manual mark never adds a candidate the engine has ruled out.
-    private fun Board.withManual(notes: List<Int>): Board {
-        if (notes.size != 81) return this
-        val kept = notes.mapIndexed { i, mask -> mask and masks[i] }
-        return if (kept.all { it == 0 }) this else copy(manual = kept)
+    private fun restoreStep(step: Timeline) {
+        selected = null
+        update(step)
+        if (!creating && !step.now.complete && tool == Tool.Entry)
+            feedback = Feedback(R.string.guide_continue)
     }
 
     fun undo() {
-        timeline?.takeIf { !busy && it.past.isNotEmpty() }?.let { update(it.undo()) }
+        timeline?.takeIf { !busy && it.past.isNotEmpty() }?.let { restoreStep(it.undo()) }
     }
 
     fun redo() {
-        timeline?.takeIf { !busy && it.future.isNotEmpty() }?.let { update(it.redo()) }
+        timeline?.takeIf { !busy && it.future.isNotEmpty() }?.let { restoreStep(it.redo()) }
     }
 
     fun reset() = launchRequest {
@@ -424,26 +422,31 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val initial = withContext(Dispatchers.Default) { engine.load(givens) }
         selected = null
         update(play!!.push(initial))
+        feedback = Feedback(R.string.guide_reset)
     }
 
-    fun importDraft(text: String) = launchRequest {
+    fun importDraft(text: String, clearing: Boolean = false) = launchRequest {
+        feedback = Feedback()
         val next = withContext(Dispatchers.Default) { engine.load(text, draft = true) }
         selected = null
         update(Timeline(next))
+        feedback = Feedback(if (clearing) R.string.draft_cleared else R.string.draft_imported)
     }
 
-    fun clearDraft() = importDraft(emptyGrid)
+    fun clearDraft() = importDraft(emptyGrid, clearing = true)
 
     fun validate() = launchRequest {
         dismissPreview()
         val grid = draft!!.now.grid
         if (grid == emptyGrid) {
-            message = if (draftText.isBlank()) R.string.draft_empty else R.string.draft_map_first
+            feedback =
+                Feedback(
+                    if (draftText.isBlank()) R.string.draft_empty else R.string.draft_map_first
+                )
             return@launchRequest
         }
         measure {
-            withContext(Dispatchers.Default) { engine.solveUnique(grid) }
-            assessment = withContext(Dispatchers.Default) { engine.assess(grid) }
+            feedback = Feedback(report = withContext(Dispatchers.Default) { engine.assess(grid) })
             validated = true
         }
     }
@@ -451,16 +454,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun assess() = launchRequest {
         dismissPreview()
         val grid = play!!.now.givens
-        measure { assessment = withContext(Dispatchers.Default) { engine.assess(grid) } }
+        measure {
+            feedback =
+                Feedback(
+                    R.string.guide_assessment,
+                    report = withContext(Dispatchers.Default) { engine.assess(grid) },
+                )
+        }
     }
 
     private suspend fun measure(block: suspend () -> Unit) {
         val start = SystemClock.elapsedRealtime()
         try {
             block()
-        } finally {
-            if (currentCoroutineContext().isActive && monitor)
-                durationMs = SystemClock.elapsedRealtime() - start
+            if (monitor)
+                feedback = feedback.copy(durationMs = SystemClock.elapsedRealtime() - start)
+        } catch (e: EngineError) {
+            feedback =
+                Feedback.error(e)
+                    .copy(durationMs = if (monitor) SystemClock.elapsedRealtime() - start else null)
         }
     }
 
@@ -478,6 +490,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleSolution() {
         if (solution != null) {
             dismissPreview()
+            feedback = Feedback(R.string.guide_return)
             if (resumeAfterAnswer) startTimer()
             return
         }
@@ -490,33 +503,44 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun choose(item: Suggestion) {
-        dismissPreview()
-        pending = item
-        choices = emptyList()
-        selected = null
-        message = null
+    fun pickHint(item: Suggestion) {
+        if (!busy && choices.any { it === item }) choose(item)
     }
 
-    fun hint() {
-        if (busy || lobby || creating || solution != null || (auto && paused)) return
+    private fun choose(item: Suggestion) {
+        dismissPreview()
+        pending = item
+        selected = item.finding.fill?.cell
+    }
+
+    private fun applyStep(step: Suggestion) {
         val history = play ?: return
-        pending?.let { step ->
-            update(history.push(step.after.withManual(history.now.manual)))
-            lastStep = step.finding
-            selected = step.finding.fill?.cell
+        if (step.finding.eliminations.isNotEmpty()) candidates = true
+        val hints =
+            step.finding.fill?.let { history.now.hintCells + it.cell } ?: history.now.hintCells
+        update(history.push(step.after.copy(hintCells = hints)))
+        lastStep = step.finding
+        selected = step.finding.fill?.cell
+    }
+
+    private val hintOrder
+        get() = if (advanced) advancedOrder else order
+
+    fun hint() {
+        if (busy || lobby || creating || solution != null || auto || choices.isNotEmpty()) return
+        val history = play ?: return
+        pending?.let {
+            applyStep(it)
             return
         }
-        val keys = if (advanced) advancedOrder else order
-        val all = listHints && !auto
+        dismissPreview()
+        tool = Tool.Entry
+        val keys = hintOrder
+        val all = listHints
         launchRequest {
             val steps = withContext(Dispatchers.Default) { engine.hints(history.now, keys, all) }
-            if (auto && paused) return@launchRequest
             when {
-                steps.isEmpty() -> {
-                    auto = false
-                    message = R.string.stalled
-                }
+                steps.isEmpty() -> feedback = Feedback(R.string.no_choices)
                 all -> choices = steps
                 else -> choose(steps.first())
             }
@@ -527,27 +551,68 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         choices = emptyList()
     }
 
+    private var autoJob: Job? = null
+
     fun togglePause() {
         if (!auto) return
         paused = !paused
+        if (paused) autoJob?.cancel() else runAuto()
     }
 
     fun startAuto() {
-        if (busy || lobby) return
+        if (busy || auto || lobby || creating || solution != null || board?.complete != false)
+            return
+        dismissPreview()
+        candidates = true
         paused = false
         tool = Tool.Entry
         auto = true
+        runAuto()
+    }
+
+    private fun runAuto() {
+        autoJob =
+            viewModelScope.launch {
+                try {
+                    autoSteps(
+                        engine = engine,
+                        order = hintOrder,
+                        interval = interval,
+                        initial = pending,
+                        current = { if (auto) play?.now else null },
+                        preview = ::choose,
+                        apply = ::applyStep,
+                        stalled = { cell ->
+                            auto = false
+                            dismissPreview()
+                            selected = cell
+                            feedback = Feedback(R.string.stalled)
+                        },
+                    )
+                } catch (e: EngineError) {
+                    auto = false
+                    dismissPreview()
+                    feedback = Feedback.error(e)
+                }
+            }
     }
 
     fun stopAuto() {
+        autoJob?.cancel()
         request?.cancel()
         working = false
         paused = false
         busy = false
-        auto = false
+        if (auto) {
+            auto = false
+            dismissPreview()
+            feedback = Feedback(R.string.guide_takeover)
+        }
     }
 
     fun toggleTool(value: Tool) {
+        if (busy || auto || lobby || creating || solution != null) return
+        dismissPreview()
         tool = if (tool == value) Tool.Entry else value
 
         save()
@@ -563,7 +628,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Update its mode on selection, even if the user immediately leaves Settings.
     fun applyLaunchTheme() {
         if (android.os.Build.VERSION.SDK_INT >= 31) {
-            val mode = launchMode(if (rememberTheme) theme else ThemeChoice.System)
+            val mode = launchMode(theme)
             getApplication<Application>()
                 .getSystemService(android.app.UiModeManager::class.java)
                 ?.setApplicationNightMode(mode)
@@ -572,7 +637,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAppearance(value: ThemeChoice) {
         theme = value
-        keepAppearance(value != ThemeChoice.System)
+        store.edit { putString("appearance", value.name) }
+        applyLaunchTheme()
+        save()
     }
 
     fun preferAdvanced(value: Boolean) {
@@ -582,17 +649,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setIntervalMs(value: Int) {
-        interval = value.coerceIn(800, 10000)
+        interval = value.coerceIn(MIN_STEP_MS, MAX_STEP_MS)
     }
 
     fun monitorPerformance(value: Boolean) {
         monitor = value
-    }
-
-    fun keepAppearance(value: Boolean) {
-        rememberTheme = value && theme != ThemeChoice.System
-        save()
-        applyLaunchTheme()
     }
 
     fun keepKeys(value: Boolean) {
@@ -600,9 +661,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    fun clearPreferences() {
-        rememberKeys = false
-        keepAppearance(false)
+    fun resetBindings() {
+        bindings = defaultBindings
+        save()
     }
 
     fun bind(action: String, key: String?) {

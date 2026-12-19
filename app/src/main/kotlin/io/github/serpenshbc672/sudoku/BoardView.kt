@@ -39,19 +39,31 @@ fun BoardView(
     val showMasks = solution == null && (showCandidates || hint?.eliminations?.isNotEmpty() == true)
     val marks = remember(hint) { Highlights(hint) }
     val activeDigit = selected?.let { grid[it].digitToInt() }
-    val visibleMasks = if (showMasks) board.masks else board.manual
+    val visibleMasks =
+        remember(board, showMasks) { IntArray(81) { board.visibleMask(it, showMasks) } }
+    val coordinatePattern = stringResource(R.string.cell_coordinates)
+    val coordinates =
+        remember(coordinatePattern) {
+            Array(81) { coordinatePattern.format(it / 9 + 1, it % 9 + 1) }
+        }
+    val digits = remember { Array(10) { it.toString() } }
     val focusMask = activeDigit?.takeIf { it != 0 }?.let { 1 shl (it - 1) } ?: 0
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
-    val type = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    val type = remember { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
     Box(Modifier.fillMaxWidth().aspectRatio(1f).background(palette.surfaceContainerLowest)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width / 9
             fun label(digit: Char, color: Color, x: Float, y: Float, small: Boolean) {
-                paint.typeface = if (small) Typeface.DEFAULT else type
+                paint.typeface = if (small) Typeface.MONOSPACE else type
                 paint.textSize = w * if (small) 0.29f else 0.70f
                 paint.color = color.toArgb()
                 val baseline = y - (paint.ascent() + paint.descent()) / 2
-                drawContext.canvas.nativeCanvas.drawText(digit.toString(), x, baseline, paint)
+                drawContext.canvas.nativeCanvas.drawText(
+                    digits[digit.digitToInt()],
+                    x,
+                    baseline,
+                    paint,
+                )
             }
             for (i in grid.indices) {
                 val x = i % 9 * w
@@ -104,17 +116,19 @@ fun BoardView(
                     label(d, ink, x + w / 2, y + w / 2, false)
                 } else if (showMasks || board.manual.isNotEmpty()) {
                     val manual = board.manual.getOrElse(i) { 0 }
-                    val visible = visibleMasks.getOrElse(i) { 0 }
+                    val visible = visibleMasks[i]
                     for (k in 0..8) {
                         if (visible and (1 shl k) == 0) continue
                         val cx = x + (k % 3 + 0.5f) * w / 3
                         val cy = y + (k / 3 + 0.5f) * w / 3
                         val flag = 1 shl k
+                        val conflict = board.masks[i] and flag == 0
                         val removed = marks.remove[i] and flag != 0
                         val proof = marks.keep[i] and flag != 0
                         val sameCandidate = focusMask and flag != 0
                         val ink =
                             when {
+                                conflict -> palette.error
                                 removed -> palette.onError
                                 proof -> palette.onSecondary
                                 sameCandidate -> palette.onPrimary
@@ -123,6 +137,13 @@ fun BoardView(
                             }
                         val center = Offset(cx, cy)
                         when {
+                            conflict ->
+                                drawLine(
+                                    ink,
+                                    Offset(cx - w * .1f, cy + w * .13f),
+                                    Offset(cx + w * .1f, cy + w * .13f),
+                                    1.dp.toPx(),
+                                )
                             removed ->
                                 drawRect(
                                     palette.error,
@@ -173,10 +194,15 @@ fun BoardView(
                                     stringResource(R.string.cell_given, grid[i])
                                 else -> stringResource(R.string.cell_digit, grid[i])
                             }
-                        val visible = visibleMasks.getOrElse(i) { 0 }
+                        val visible = visibleMasks[i]
                         val cue =
                             when {
                                 grid[i] != '0' || solution != null -> null
+                                visible and board.masks[i].inv() != 0 ->
+                                    stringResource(
+                                        R.string.manual_conflict,
+                                        maskDigits(visible and board.masks[i].inv()),
+                                    )
                                 marks.remove[i] != 0 ->
                                     stringResource(R.string.to_delete, maskDigits(marks.remove[i]))
                                 marks.keep[i] and visible != 0 ->
@@ -192,7 +218,7 @@ fun BoardView(
                             Modifier.weight(1f)
                                 .fillMaxHeight()
                                 .semantics {
-                                    contentDescription = "${coordinate(i)} $value"
+                                    contentDescription = "${coordinates[i]} $value"
                                     if (solution == null && i in board.conflicts)
                                         error(conflictLabel)
                                     if (cue != null) stateDescription = cue

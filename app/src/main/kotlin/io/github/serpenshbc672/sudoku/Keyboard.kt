@@ -16,6 +16,9 @@ private enum class Shortcut(val label: Int, val code: Int, val dr: Int = 0, val 
     Erase(R.string.key_clear, KeyEvent.KEYCODE_DEL),
 }
 
+internal val defaultBindings =
+    mapOf("Up" to "w", "Down" to "s", "Left" to "a", "Right" to "d", "Erase" to "x")
+
 internal fun GameViewModel.handleShortcut(event: KeyEvent): Boolean {
     if (
         keyboardEditing ||
@@ -23,8 +26,7 @@ internal fun GameViewModel.handleShortcut(event: KeyEvent): Boolean {
             screen == Screen.Settings ||
             (!creating && lobby) ||
             auto ||
-            solution != null ||
-            choices.isNotEmpty()
+            solution != null
     )
         return false
     if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return false
@@ -91,6 +93,9 @@ internal fun KeyboardSettings(game: GameViewModel) {
                     singleLine = true,
                     label = { Text(stringResource(R.string.bind_prompt)) },
                     isError = input.isNotEmpty() && !valid,
+                    supportingText = {
+                        if (input.isNotEmpty() && !valid) Text(stringResource(R.string.key_invalid))
+                    },
                 )
             },
             confirmButton = {
@@ -100,6 +105,7 @@ internal fun KeyboardSettings(game: GameViewModel) {
                         editing = null
                     },
                     enabled = valid,
+                    colors = textActionColors(),
                 ) {
                     Text(stringResource(R.string.save))
                 }

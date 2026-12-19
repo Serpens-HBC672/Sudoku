@@ -50,6 +50,8 @@ fun ToolIcon(
                 IconButtonDefaults.iconButtonColors(
                     containerColor = if (active) colors.primary else Color.Transparent,
                     contentColor = if (active) colors.onPrimary else colors.onSurface,
+                    disabledContentColor = colors.onSurfaceVariant,
+                    disabledContainerColor = colors.background,
                 ),
         ) {
             Symbol(glyph)

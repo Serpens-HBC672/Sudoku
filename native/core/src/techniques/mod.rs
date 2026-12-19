@@ -1,9 +1,14 @@
 //! Read-only finders share a registry. Only the dispatcher can commit a deduction.
+mod combinations;
+mod fish;
 mod gsp;
+mod lines;
+mod links;
 mod locked;
-mod subsets;
-pub use gsp::Symmetry;
 mod singles;
+mod subsets;
+use combinations::combinations;
+pub use gsp::Symmetry;
 
 use crate::board::{bit, cells, digits, units};
 use crate::{check, Board, Check, Error, Grid};
@@ -64,6 +69,26 @@ const REGISTRY: &[Technique] = &[
         key: "hiddenQuad",
         weight: 54,
         find: subsets::hidden::<4>,
+    },
+    Technique {
+        key: "xWing",
+        weight: 32,
+        find: fish::find::<2>,
+    },
+    Technique {
+        key: "swordfish",
+        weight: 38,
+        find: fish::find::<3>,
+    },
+    Technique {
+        key: "skyscraper",
+        weight: 40,
+        find: links::skyscraper,
+    },
+    Technique {
+        key: "twoStringKite",
+        weight: 40,
+        find: links::kite,
     },
 ];
 
@@ -134,8 +159,6 @@ impl Deduction {
     }
 
     fn apply(&self, board: &Board, answer: &Grid) -> Result<Board, Error> {
-        let mut grid = board.grid;
-        let mut excluded = board.excluded;
         let valid = |Fact { cell, digit }: Fact| {
             cell < 81 && (1..=9).contains(&digit) && board.masks[cell] & bit(digit) != 0
         };
@@ -143,8 +166,6 @@ impl Deduction {
             if !valid(f) || answer.0[f.cell] != f.digit || !self.eliminations.is_empty() {
                 return Err(Error::BadFill);
             }
-            grid.0[f.cell] = f.digit;
-            excluded[f.cell] = 0;
         } else {
             if self.eliminations.is_empty() {
                 return Err(Error::BadElimination);
@@ -153,12 +174,22 @@ impl Deduction {
                 if !valid(f) || answer.0[f.cell] == f.digit {
                     return Err(Error::BadElimination);
                 }
-                excluded[f.cell] |= bit(f.digit);
             }
         }
-        let next = Board::build(board.givens, grid, excluded);
-        if (0..81).any(|i| grid.0[i] == 0 && next.masks[i] == 0) {
+        let next = self.commit(board)?;
+        if (0..81).any(|i| next.grid.0[i] == 0 && next.masks[i] == 0) {
             return Err(Error::ZeroCandidates);
+        }
+        Ok(next)
+    }
+
+    fn commit(&self, board: &Board) -> Result<Board, Error> {
+        if let Some(f) = self.fill {
+            return board.enter(f.cell, f.digit);
+        }
+        let mut next = board.clone();
+        for f in &self.eliminations {
+            next.erase(f.cell, f.digit);
         }
         Ok(next)
     }
@@ -179,19 +210,34 @@ pub fn suggest(board: &Board, order: &[String]) -> Result<Vec<(Finding, Board)>,
 /// Stop on the first match for hints and automatic play. Only a technique list
 /// should pay the cost of running every finder.
 pub fn search(board: &Board, order: &[String], all: bool) -> Result<Vec<(Finding, Board)>, Error> {
-    if !board.conflicts.is_empty() {
+    scan(board, order, all, false)
+}
+
+/// Explicit opt-in for interactive hints only. Never count an answer reveal
+/// as a technique, include one in a list, or use one during assessment.
+pub fn hint(board: &Board, order: &[String], all: bool) -> Result<Vec<(Finding, Board)>, Error> {
+    scan(board, order, all, true)
+}
+
+fn scan(
+    original: &Board,
+    order: &[String],
+    all: bool,
+    interactive: bool,
+) -> Result<Vec<(Finding, Board)>, Error> {
+    if !interactive && !original.conflicts.is_empty() {
         return Err(Error::Conflict);
     }
-    let answer = match check(&board.givens)? {
+    let answer = match check(&original.givens)? {
         Check::Unique(answer) => answer,
         Check::NoSolution => return Err(Error::NoSolution),
         Check::Multiple => return Err(Error::Multiple),
     };
-    for (i, &d) in board.grid.0.iter().enumerate() {
-        if d != 0 && d != answer.0[i] {
-            return Err(Error::WrongEntry);
-        }
+    let view = original.without_wrong_entries(&answer);
+    if !interactive && view.is_some() {
+        return Err(Error::WrongEntry);
     }
+    let board = view.as_ref().unwrap_or(original);
     for (i, &mask) in board.excluded.iter().enumerate() {
         if mask & bit(answer.0[i]) != 0 {
             return Err(Error::WrongExclusion);
@@ -224,7 +270,63 @@ pub fn search(board: &Board, order: &[String], all: bool) -> Result<Vec<(Finding
             }
         }
     }
+    if interactive && !all && result.is_empty() {
+        // min_by_key returns the first minimum in row-major order.
+        if let Some(cell) = (0..81)
+            .filter(|&i| board.grid.0[i] == 0)
+            .min_by_key(|&i| board.masks[i].count_ones())
+        {
+            let step = Deduction::fill(cell, answer.0[cell], None);
+            let next = step.apply(board, &answer)?;
+            result.push((
+                Finding {
+                    technique: "advanced",
+                    step,
+                },
+                next,
+            ));
+        }
+    }
+    if view.is_some() {
+        return reconcile_entries(original, &answer, result);
+    }
     Ok(result)
+}
+
+/// Check the natural deduction first. Offer a correction only when its fill
+/// or first relevant elimination actually reaches a wrong cell. Preserve all
+/// other guesses on the real board and deduplicate fixes in list mode.
+fn reconcile_entries(
+    original: &Board,
+    answer: &Grid,
+    steps: Vec<(Finding, Board)>,
+) -> Result<Vec<(Finding, Board)>, Error> {
+    let mut seen = [false; 81];
+    let mut suggestions = Vec::with_capacity(steps.len());
+    for (finding, _) in steps {
+        let touched = finding
+            .step
+            .fill
+            .iter()
+            .chain(&finding.step.eliminations)
+            .map(|fact| fact.cell)
+            .find(|&cell| original.grid.0[cell] != 0 && original.grid.0[cell] != answer.0[cell]);
+        let proposal = if let Some(cell) = touched {
+            if seen[cell] {
+                continue;
+            }
+            seen[cell] = true;
+            Finding {
+                technique: "fix",
+                step: Deduction::fill(cell, answer.0[cell], None),
+            }
+        } else {
+            finding
+        };
+        let next = proposal.step.commit(original)?;
+        suggestions.push((proposal, next));
+    }
+    Ok(suggestions)
 }
 
 pub fn advanced_order() -> Vec<&'static str> {
@@ -242,13 +344,27 @@ pub struct Assessment {
     solved: bool,
 }
 
+/// Preserve differing cells for the editor without solving the grid twice.
+pub enum Evaluation {
+    Rated(Assessment),
+    Multiple(Vec<usize>),
+}
+
+pub fn assess(grid: Grid) -> Result<Assessment, Error> {
+    match evaluate(grid)? {
+        Evaluation::Rated(report) => Ok(report),
+        Evaluation::Multiple(_) => Err(Error::Multiple),
+    }
+}
+
 /// Always start from original clues, independent of hint preferences.
 /// Weights are tenths of a point. An incomplete trace is not a final rating.
-pub fn assess(grid: Grid) -> Result<Assessment, Error> {
-    let answer = match check(&grid)? {
+pub fn evaluate(grid: Grid) -> Result<Evaluation, Error> {
+    let (result, differences) = crate::inspect(&grid)?;
+    let answer = match result {
         Check::Unique(solution) => solution,
         Check::NoSolution => return Err(Error::NoSolution),
-        Check::Multiple => return Err(Error::Multiple),
+        Check::Multiple => return Ok(Evaluation::Multiple(differences)),
     };
     let mut board = Board::new(grid);
     let mut report = Assessment::default();
@@ -257,7 +373,7 @@ pub fn assess(grid: Grid) -> Result<Assessment, Error> {
             .iter()
             .find_map(|t| (t.find)(&board).map(|s| (t, s)))
         else {
-            return Ok(report);
+            return Ok(Evaluation::Rated(report));
         };
         board = step.apply(&board, &answer)?;
         report.steps += 1;
@@ -268,7 +384,7 @@ pub fn assess(grid: Grid) -> Result<Assessment, Error> {
         }
     }
     report.solved = true;
-    Ok(report)
+    Ok(Evaluation::Rated(report))
 }
 #[cfg(test)]
 mod tests {

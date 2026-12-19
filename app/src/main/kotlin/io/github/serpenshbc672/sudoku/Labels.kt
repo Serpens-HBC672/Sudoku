@@ -25,6 +25,12 @@ fun techniqueName(key: String) =
         "hiddenTriple" -> stringResource(R.string.hidden_triple)
         "nakedQuad" -> stringResource(R.string.naked_quad)
         "hiddenQuad" -> stringResource(R.string.hidden_quad)
+        "xWing" -> stringResource(R.string.x_wing)
+        "swordfish" -> stringResource(R.string.swordfish)
+        "skyscraper" -> stringResource(R.string.skyscraper)
+        "twoStringKite" -> stringResource(R.string.kite)
+        "fix" -> stringResource(R.string.fix)
+        "advanced" -> stringResource(R.string.advanced_reveal)
         else -> key
     }
 
@@ -44,5 +50,3 @@ fun engineMessage(code: String) =
         "badElimination" -> R.string.err_unsound
         else -> R.string.err_generic
     }
-
-fun coordinate(i: Int) = "R${i / 9 + 1}C${i % 9 + 1}"

@@ -1,5 +1,6 @@
 package io.github.serpenshbc672.sudoku
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.serpenshbc672.engine.Level
-import kotlinx.coroutines.delay
 
 @Composable
 fun SudokuScreen(game: GameViewModel) {
@@ -28,17 +27,11 @@ fun SudokuScreen(game: GameViewModel) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (!game.busy)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(game.message ?: R.string.library_error))
+                    Text(stringResource(game.feedback.notice ?: R.string.library_error))
                     TextButton(onClick = game::open) { Text(stringResource(R.string.retry)) }
                 }
         }
         return
-    }
-    LaunchedEffect(game.auto, game.paused, game.pending, game.busy, game.interval) {
-        if (game.auto && !game.paused && !game.busy) {
-            if (game.pending != null || game.lastStep != null) delay(game.interval / 2L)
-            game.hint()
-        }
     }
     val focus = LocalFocusManager.current
     var fieldBounds by remember(game.screen) { mutableStateOf<Rect?>(null) }
@@ -58,7 +51,6 @@ fun SudokuScreen(game: GameViewModel) {
         contentAlignment = Alignment.TopCenter,
     ) {
         val scroll = key(game.screen, game.lobby) { rememberScrollState() }
-        val playing = game.screen == Screen.Play && !game.lobby
         val showGrid = game.screen != Screen.Settings
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight && showGrid
         val spacing = Arrangement.spacedBy(if (wide) 4.dp else 8.dp)
@@ -85,8 +77,7 @@ fun SudokuScreen(game: GameViewModel) {
                 ) {
                     Header(game)
                     panel()
-                    if (playing || game.creating) Controls(game) { fieldBounds = it }
-                    else Lobby(game)
+                    Controls(game) { fieldBounds = it }
                 }
             }
         } else {
@@ -103,30 +94,11 @@ fun SudokuScreen(game: GameViewModel) {
                     else -> {
                         panel()
                         Puzzle(game)
-                        if (playing || game.creating) Controls(game) { fieldBounds = it }
-                        else Lobby(game)
+                        Controls(game) { fieldBounds = it }
                     }
                 }
             }
         }
-    }
-    if (game.choices.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = game::cancelChoices,
-            title = { Text(stringResource(R.string.choices)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    game.choices.forEach { item ->
-                        TextButton({ game.choose(item) }, Modifier.fillMaxWidth()) {
-                            Text(techniqueName(item.finding.technique))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(game::cancelChoices) { Text(stringResource(R.string.cancel)) }
-            },
-        )
     }
 }
 
@@ -142,59 +114,75 @@ private fun Puzzle(game: GameViewModel) {
         game.pending?.finding,
         game.solution,
         playing && (game.candidates || game.auto),
-        editable,
+        editable && !game.auto,
         game::select,
     )
 }
 
 @Composable
 private fun Header(game: GameViewModel) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.subtitle),
+                Modifier.weight(1f),
                 fontSize = 10.sp,
                 letterSpacing = 1.sp,
                 color = colors.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (game.creating || game.screen == Screen.Play && !game.lobby) {
+                Text(
+                    stringResource(R.string.givens, game.givenCount),
+                    color = colors.secondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.app_name),
+                Modifier.weight(1f),
                 fontSize = 29.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
             )
-        }
-        Row(Modifier.background(colors.surface, MaterialTheme.shapes.large).padding(4.dp)) {
-            Screen.entries.forEach { screen ->
-                Chip(screen.title, game.screen == screen) { game.navigate(screen) }
+            Row(Modifier.background(colors.surface, MaterialTheme.shapes.large).padding(4.dp)) {
+                Screen.entries.forEach { screen ->
+                    Chip(screen.title, game.screen == screen) { game.navigate(screen) }
+                }
             }
         }
     }
 }
 
+private data class RequestPuzzle(val level: Level, val clues: Int? = null)
+
 @Composable
 private fun Difficulty(game: GameViewModel) {
-    var confirmation by remember { mutableStateOf(false) }
+    var request by remember { mutableStateOf<RequestPuzzle?>(null) }
     var customDialog by remember { mutableStateOf(false) }
     val enabled = !game.working && !game.auto && game.solution == null
+    val current = RequestPuzzle(game.level ?: Level.Medium, game.custom)
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Level.entries.forEach { level ->
-            Chip(level.title, game.nextLevel == level && game.nextClues == null, enabled) {
-                game.selectLevel(level)
+            Chip(level.title, game.level == level && game.custom == null, enabled) {
+                if (!game.busy && (game.lobby || game.level != level))
+                    request = RequestPuzzle(level)
             }
         }
         Chip(
-            game.nextClues?.let { stringResource(R.string.clue_count, it) }
+            game.custom?.let { stringResource(R.string.clue_count, it) }
                 ?: stringResource(R.string.custom),
-            game.nextClues != null,
+            game.custom != null,
             enabled,
         ) {
-            customDialog = true
+            if (!game.busy) customDialog = true
         }
         Action(
             stringResource(R.string.generate),
@@ -202,11 +190,15 @@ private fun Difficulty(game: GameViewModel) {
             enabled,
             primary = true,
         ) {
-            if (game.canResume) confirmation = true else game.generate()
+            if (!game.busy) {
+                if (game.hasPreviousGame) request = current
+                else game.generate(current.level, current.clues)
+            }
         }
     }
     if (customDialog) {
-        var clues by remember { mutableIntStateOf(game.nextClues ?: 30) }
+        val customLabel = stringResource(R.string.custom_clues)
+        var clues by remember { mutableIntStateOf(game.custom ?: 30) }
         AlertDialog(
             onDismissRequest = { customDialog = false },
             title = { Text(stringResource(R.string.custom_clues)) },
@@ -218,15 +210,17 @@ private fun Difficulty(game: GameViewModel) {
                         onValueChange = { clues = kotlin.math.round(it).toInt() },
                         valueRange = 17f..45f,
                         steps = 27,
+                        modifier = Modifier.semantics { contentDescription = customLabel },
                     )
+                    if (game.hasPreviousGame) Text(stringResource(R.string.replace_body))
                 }
             },
             confirmButton = {
                 TextButton({
-                    game.selectClues(clues)
                     customDialog = false
+                    game.generate(current.level, clues)
                 }) {
-                    Text(stringResource(R.string.choose))
+                    Text(stringResource(R.string.apply_puzzle))
                 }
             },
             dismissButton = {
@@ -234,14 +228,17 @@ private fun Difficulty(game: GameViewModel) {
             },
         )
     }
-    if (confirmation) {
+    request?.let { proposed ->
         val label =
-            game.nextClues?.let { stringResource(R.string.clue_count, it) } ?: game.nextLevel.title
+            proposed.clues?.let { stringResource(R.string.clue_count, it) } ?: proposed.level.title
         Confirm(
             stringResource(R.string.generate_question, label),
-            stringResource(R.string.replace_body),
-            { confirmation = false },
-            game::generate,
+            stringResource(
+                if (game.hasPreviousGame) R.string.replace_body else R.string.new_puzzle_body
+            ),
+            { request = null },
+            { game.generate(proposed.level, proposed.clues) },
+            confirmLabel = stringResource(R.string.apply_puzzle),
         )
     }
 }
@@ -257,20 +254,13 @@ private val emptyBoard =
     )
 
 @Composable
-private fun Lobby(game: GameViewModel) {
-    MessagePanel(game)
-    if (game.canResume)
-        Action(
-            stringResource(R.string.resume_game),
-            Modifier.fillMaxWidth(),
-            !game.working,
-            true,
-            game::resumeGame,
-        )
-}
-
-@Composable
-fun Confirm(title: String, detail: String, dismiss: () -> Unit, action: () -> Unit) {
+fun Confirm(
+    title: String,
+    detail: String,
+    dismiss: () -> Unit,
+    action: () -> Unit,
+    confirmLabel: String = stringResource(R.string.confirm),
+) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
@@ -280,7 +270,7 @@ fun Confirm(title: String, detail: String, dismiss: () -> Unit, action: () -> Un
                 dismiss()
                 action()
             }) {
-                Text(stringResource(R.string.confirm))
+                Text(confirmLabel)
             }
         },
         dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel)) } },
@@ -289,17 +279,14 @@ fun Confirm(title: String, detail: String, dismiss: () -> Unit, action: () -> Un
 
 @Composable
 fun Chip(text: String, active: Boolean, enabled: Boolean = true, click: () -> Unit) {
+    val ink = colors.chipInk(active, enabled)
     Surface(
         onClick = click,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        color = if (active) colors.primary else Color.Transparent,
-        contentColor =
-            when {
-                !enabled -> colors.onSurfaceVariant.copy(alpha = .45f)
-                active -> colors.onPrimary
-                else -> colors.onSurfaceVariant
-            },
+        color = ink.background,
+        contentColor = ink.foreground,
+        border = if (active && !enabled) BorderStroke(1.dp, colors.primary) else null,
         modifier =
             Modifier.semantics { selected = active }
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),

@@ -17,6 +17,18 @@ class ContrastTest {
     fun bothThemesMeetTextAndGridThresholds() {
         for (theme in listOf(day, night)) with(theme) {
             contrast(onPrimary, primary)
+            for (tone in Tone.entries) {
+                val ink = noticeInk(tone)
+                contrast(ink.foreground, ink.background)
+            }
+            for (active in listOf(false, true)) for (enabled in listOf(false, true)) {
+                val ink = chipInk(active, enabled)
+                for (bg in listOf(surface, background)) contrast(
+                    ink.foreground,
+                    ink.background.compositeOver(bg),
+                )
+            }
+            contrast(primary, primaryContainer, 3.0)
             contrast(onSecondary, secondary)
             contrast(onError, error)
             for (bg in listOf(background, surface, surfaceContainerLowest)) {

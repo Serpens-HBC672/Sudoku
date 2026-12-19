@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
@@ -26,7 +27,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val game by viewModels<GameViewModel>()
+    private val game by
+        viewModels<GameViewModel> { ViewModelProvider.AndroidViewModelFactory(application) }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && game.handleShortcut(event)) return true
@@ -106,6 +108,8 @@ val colors: ColorScheme
 internal val day =
     lightColorScheme(
         background = Color(0xFFE7ECEA),
+        tertiary = Color(0xFF155539),
+        tertiaryContainer = Color(0xFFD8EFE2),
         surface = Color(0xFFF7F9F7),
         onSurface = Color(0xFF22313A),
         onBackground = Color(0xFF22313A),
@@ -127,6 +131,8 @@ internal val day =
 internal val night =
     darkColorScheme(
         background = Color(0xFF131D21),
+        tertiary = Color(0xFFA3F3C1),
+        tertiaryContainer = Color(0xFF1E4335),
         surface = Color(0xFF1C2B30),
         onSurface = Color(0xFFE3ECEB),
         onBackground = Color(0xFFE3ECEB),

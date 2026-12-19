@@ -38,7 +38,11 @@ class NativeEngineTest {
         val fact = locked.finding.eliminations.first()
         val edited = engine.candidate(board, fact.cell, fact.digit, true)
         assertEquals(locked.after.masks[fact.cell], edited.masks[fact.cell])
-        assertEquals(board, engine.candidate(edited, fact.cell, fact.digit, false))
+        val restored = engine.candidate(edited, fact.cell, fact.digit, false)
+        assertEquals(board.masks, restored.masks)
+        assertEquals(1 shl (fact.digit - 1), restored.visibleMask(fact.cell, false))
+        assertEquals(restored, engine.restore(restored.position()))
+        assertEquals(locked.after, engine.hints(restored, listOf("lockedCandidate")).single().after)
         assertEquals(
             "givenChanged",
             assertFailsWith<EngineError> { engine.enter(board, 2, 0) }.code,
@@ -59,7 +63,7 @@ class NativeEngineTest {
     }
 
     @Test
-    fun tenTechniquesAssessmentAndSymmetryPayload() {
+    fun fourteenTechniquesAssessmentAndSymmetryPayload() {
         val catalog = engine.catalog()
         assertEquals(
             listOf(
@@ -73,6 +77,10 @@ class NativeEngineTest {
                 "hiddenTriple",
                 "nakedQuad",
                 "hiddenQuad",
+                "xWing",
+                "swordfish",
+                "skyscraper",
+                "twoStringKite",
             ),
             catalog,
         )
@@ -87,6 +95,9 @@ class NativeEngineTest {
         assertEquals(23, report.peak)
         val multiple = assertFailsWith<EngineError> { engine.solveUnique("0".repeat(81)) }
         assertTrue(multiple.differences.isNotEmpty())
+        val assessed = assertFailsWith<EngineError> { engine.assess("0".repeat(81)) }
+        assertEquals("multiple", assessed.code)
+        assertEquals(multiple.differences, assessed.differences)
         val symmetric =
             engine.load(
                 "000001002003000040050060700000800070007003800900050001006080200040600007200009060"

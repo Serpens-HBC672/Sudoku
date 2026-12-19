@@ -12,11 +12,21 @@ data class Board(
     val complete: Boolean,
     // Display-only annotations. Never pass these as solver constraints.
     val manual: List<Int> = emptyList(),
+    @kotlinx.serialization.Transient val hintCells: Set<Int> = emptySet(),
 ) {
-    fun position() = Position(givens, grid, excluded)
+    fun position() = Position(givens, grid, excluded, manual)
+
+    fun visibleMask(cell: Int, automatic: Boolean): Int =
+        manual.getOrElse(cell) { 0 } or (if (automatic) masks[cell] else 0)
 }
 
-@Serializable data class Position(val givens: String, val grid: String, val excluded: List<Int>)
+@Serializable
+data class Position(
+    val givens: String,
+    val grid: String,
+    val excluded: List<Int>,
+    val manual: List<Int> = emptyList(),
+)
 
 @Serializable data class Fact(val cell: Int, val digit: Int)
 

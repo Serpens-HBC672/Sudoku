@@ -193,3 +193,106 @@ fn custom_counts_and_advanced_order() {
         assert!(report["steps"].as_u64().unwrap() <= 729);
     }
 }
+
+#[test]
+fn line_finders_match_archived_oracle_including_order() {
+    let expected: Vec<Value> =
+        serde_json::from_str(include_str!("../../../fixtures/line-findings.json")).unwrap();
+    let keys = ["xWing", "swordfish", "skyscraper", "twoStringKite"].map(str::to_owned);
+    assert_eq!(expected.len(), 57);
+    assert_eq!(&order()[10..14], &keys);
+    for (index, (grid, answer)) in corpus().into_iter().enumerate() {
+        let steps = techniques::suggest(&Board::new(grid), &keys).unwrap();
+        let actual: Vec<_> = steps.iter().map(|(f, _)| f).collect();
+        assert_eq!(json!(actual), expected[index], "case {}", index + 1);
+        for (f, next) in steps {
+            for action in f.step.eliminations {
+                assert_ne!(answer.values()[action.cell], action.digit);
+                assert_eq!(next.masks()[action.cell] & (1 << (action.digit - 1)), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn pencil_eraser_and_fill_preserve_the_right_origins() {
+    let board = Board::new(Grid::EMPTY)
+        .candidate(1, 3, true)
+        .unwrap()
+        .candidate(1, 4, true)
+        .unwrap()
+        .candidate(2, 3, false)
+        .unwrap()
+        .candidate(80, 3, true)
+        .unwrap();
+    let filled = board.enter(0, 3).unwrap();
+    assert!(filled.snapshot().manual.is_empty());
+    assert_eq!(filled.snapshot().excluded[1], 1 << 3);
+    let restored = filled.enter(0, 0).unwrap();
+    assert_ne!(restored.masks()[1] & (1 << 2), 0);
+    assert_eq!(restored.masks()[1] & (1 << 3), 0);
+    assert_eq!(restored.masks()[80] & (1 << 2), 0);
+    let written = restored.candidate(1, 4, false).unwrap();
+    assert_eq!(written.snapshot().manual[1], 1 << 3);
+    assert_eq!(written.snapshot().excluded[1], 0);
+    let conflict = filled.candidate(2, 3, false).unwrap();
+    assert_eq!(conflict.snapshot().manual[2], 1 << 2);
+    assert_eq!(conflict.masks(), filled.masks());
+    assert!(conflict
+        .candidate(2, 3, true)
+        .unwrap()
+        .snapshot()
+        .manual
+        .is_empty());
+}
+
+#[test]
+fn reveal_is_not_a_technique_and_respects_erased_candidates() {
+    let (puzzle, answer) = corpus()[0];
+    let mut board = Board::new(puzzle);
+    let target = (0..81)
+        .rev()
+        .find(|&i| board.masks()[i].count_ones() > 1)
+        .unwrap();
+    for d in 1..=9 {
+        if d != answer.values()[target] && board.masks()[target] & (1 << (d - 1)) != 0 {
+            board = board.candidate(target, d, true).unwrap();
+        }
+    }
+    let first = (0..81)
+        .find(|&i| board.masks()[i].count_ones() == 1)
+        .unwrap();
+    assert!(techniques::hint(&board, &[], true).unwrap().is_empty());
+    assert!(techniques::search(&board, &[], false).unwrap().is_empty());
+    let steps = techniques::hint(&board, &[], false).unwrap();
+    assert_eq!(steps[0].0.technique, "advanced");
+    assert_eq!(steps[0].0.step.fill.unwrap().cell, first);
+    assert_eq!(board.grid(), &puzzle);
+}
+
+#[test]
+fn interactive_corrections_only_touch_the_next_deduction() {
+    let (puzzle, answer) = corpus()[0];
+    let chain = order();
+    let later_wrong = Board::new(puzzle).enter(0, 6).unwrap();
+    let steps = techniques::hint(&later_wrong, &chain, false).unwrap();
+    assert_eq!(steps[0].0.step.fill.unwrap().cell, 64);
+    assert_eq!(steps[0].1.grid().values()[0], 6);
+    let both = later_wrong.enter(64, 1).unwrap();
+    let fixes = techniques::hint(&both, &chain, false).unwrap();
+    let (fix, next) = &fixes[0];
+    assert_eq!(fix.technique, "fix");
+    assert_eq!(fix.step.fill.unwrap().cell, 64);
+    assert_eq!(next.grid().values()[64], answer.values()[64]);
+    assert_eq!(next.grid().values()[0], 6);
+    assert_eq!(both.grid().values()[64], 1);
+
+    // In case 11 the first three line patterns all eliminate a 3 at cell 80.
+    let board = Board::new(corpus()[10].0).enter(80, 3).unwrap();
+    let list = techniques::hint(&board, &chain[10..14], true).unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].0.technique, "fix");
+    assert_eq!(list[0].0.step.fill.unwrap().cell, 80);
+    assert_eq!(list[1].0.technique, "twoStringKite");
+    assert_eq!(list[1].1.grid().values()[80], 3);
+}

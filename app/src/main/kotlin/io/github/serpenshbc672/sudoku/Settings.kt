@@ -21,12 +21,6 @@ fun Settings(game: GameViewModel) {
                 Chip(theme.title, game.theme == theme) { game.setAppearance(theme) }
             }
         }
-        if (game.theme != ThemeChoice.System)
-            Toggle(
-                stringResource(R.string.remember_theme),
-                game.rememberTheme,
-                game::keepAppearance,
-            )
     }
     Section(stringResource(R.string.hint_settings)) {
         Setting(stringResource(R.string.advanced), stringResource(R.string.advanced_help)) {
@@ -51,14 +45,17 @@ fun Settings(game: GameViewModel) {
         Slider(
             value = game.interval.toFloat(),
             onValueChange = { game.setIntervalMs(kotlin.math.round(it / 100f).toInt() * 100) },
-            valueRange = 800f..10000f,
-            steps = 91,
+            valueRange = MIN_STEP_MS.toFloat()..MAX_STEP_MS.toFloat(),
+            steps = (MAX_STEP_MS - MIN_STEP_MS) / 100 - 1,
             colors =
                 SliderDefaults.colors(
                     activeTickColor = androidx.compose.ui.graphics.Color.Transparent,
                     inactiveTickColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
-            modifier = Modifier.semantics { contentDescription = intervalLabel },
+            modifier =
+                Modifier.padding(horizontal = 22.dp).semantics {
+                    contentDescription = intervalLabel
+                },
         )
         Text(
             stringResource(R.string.interval_help),
@@ -67,9 +64,15 @@ fun Settings(game: GameViewModel) {
         )
     }
     Section(stringResource(R.string.more_settings)) {
-        Toggle(stringResource(R.string.performance), game.monitor, game::monitorPerformance)
+        Setting(stringResource(R.string.performance), stringResource(R.string.performance_help)) {
+            Toggle(stringResource(R.string.performance), game.monitor, game::monitorPerformance)
+        }
         KeyboardSettings(game)
-        TextButton(game::clearPreferences, enabled = game.rememberKeys || game.rememberTheme) {
+        TextButton(
+            game::resetBindings,
+            enabled = game.bindings != defaultBindings,
+            colors = textActionColors(),
+        ) {
             Text(stringResource(R.string.clear_preferences))
         }
     }

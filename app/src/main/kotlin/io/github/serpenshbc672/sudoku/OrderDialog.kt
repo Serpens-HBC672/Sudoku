@@ -1,5 +1,9 @@
 package io.github.serpenshbc672.sudoku
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -10,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -19,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
@@ -68,6 +74,7 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
                         target = null
                     },
                     enabled = destination != null,
+                    colors = textActionColors(),
                 ) {
                     Text(stringResource(R.string.move))
                 }
@@ -77,6 +84,10 @@ fun OrderDialog(game: GameViewModel, dismiss: () -> Unit) {
             },
         )
     }
+}
+
+private class SettlingRow(val key: String, delta: Float) {
+    val offset = Animatable(delta)
 }
 
 @Composable
@@ -91,6 +102,8 @@ internal fun ReorderList(
     var preview by remember(order) { mutableStateOf(order) }
     var dragged by remember { mutableStateOf<String?>(null) }
     var center by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    var settling by remember { mutableStateOf<SettlingRow?>(null) }
     val edge = with(LocalDensity.current) { 36.dp.toPx() }
 
     fun reposition() {
@@ -109,8 +122,9 @@ internal fun ReorderList(
             val viewport = state.layoutInfo
             val step =
                 when {
-                    center < edge -> -edge / 5
-                    center > viewport.viewportEndOffset - edge -> edge / 5
+                    center < edge -> -(edge - center) / 5
+                    center > viewport.viewportEndOffset - edge ->
+                        (center - viewport.viewportEndOffset + edge) / 5
                     else -> 0f
                 }
             if (step != 0f && state.scrollBy(step) != 0f) reposition()
@@ -122,19 +136,34 @@ internal fun ReorderList(
         itemsIndexed(preview, key = { _, key -> key }) { index, key ->
             val label = techniqueName(key)
             val active = key == dragged
+            val rest = settling?.takeIf { it.key == key }?.offset
+            val tint by
+                animateColorAsState(
+                    if (active) lerp(colors.surface, colors.secondaryContainer, .65f)
+                    else colors.surface,
+                    tween(130),
+                    label = "dragTint",
+                )
             val adjust = stringResource(R.string.adjust_technique, label)
             val position = stringResource(R.string.position, index + 1)
             Row(
                 Modifier.fillMaxWidth()
-                    .zIndex(if (active) 1f else 0f)
+                    .zIndex(if (active || rest != null) 1f else 0f)
+                    .animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec =
+                            if (active) null else tween(175, easing = FastOutSlowInEasing),
+                    )
                     .graphicsLayer {
                         translationY =
                             if (active) {
                                 val item = state.layoutInfo.visibleItemsInfo.find { it.key == key }
                                 if (item == null) 0f else center - item.offset - item.size / 2f
-                            } else 0f
+                            } else rest?.value ?: 0f
                     }
-                    .background(if (active) colors.secondaryContainer else colors.surface),
+                    .background(tint, MaterialTheme.shapes.medium)
+                    .padding(start = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("${index+1}", color = colors.primary, modifier = Modifier.width(36.dp))
@@ -151,6 +180,7 @@ internal fun ReorderList(
                                     val row =
                                         state.layoutInfo.visibleItemsInfo.first { it.key == key }
                                     center = row.offset + row.size / 2f
+                                    settling = null
                                     dragged = key
                                 },
                                 onDragCancel = {
@@ -158,6 +188,22 @@ internal fun ReorderList(
                                     dragged = null
                                 },
                                 onDragEnd = {
+                                    // Carry the finger offset through release; never animate
+                                    // pointer tracking, only the return into its final slot.
+                                    val row =
+                                        state.layoutInfo.visibleItemsInfo.find { it.key == key }
+                                    if (row != null) {
+                                        val released =
+                                            SettlingRow(key, center - row.offset - row.size / 2f)
+                                        settling = released
+                                        scope.launch {
+                                            released.offset.animateTo(
+                                                0f,
+                                                tween(145, easing = FastOutSlowInEasing),
+                                            )
+                                            if (settling === released) settling = null
+                                        }
+                                    }
                                     move(order.indexOf(key), preview.indexOf(key))
                                     dragged = null
                                 },
